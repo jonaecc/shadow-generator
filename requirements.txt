@@ -1,0 +1,12 @@
+numpy
+scipy
+scikit-image
+opencv-python-headless
+trimesh
+manifold3d
+embreex
+rtree
+fast-simplification
+pillow
+matplotlib
+pytest

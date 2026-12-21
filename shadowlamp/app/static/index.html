@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShadowLamp</title>
+<style>
+:root{
+  --bg:#f4f3f0; --panel:#ffffff; --ink:#1d2024; --muted:#646b75; --line:#dcdad5;
+  --accent:#1f6feb; --accent-ink:#ffffff; --ok:#1a7f4b; --warn:#b45309; --err:#c62828; --info:#2563a8;
+  --chip-ok:#e3f3ea; --chip-warn:#fdf0dc; --chip-err:#fbe4e4; --chip-info:#e4eefb;
+  --stage:#f3f7fa;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#15171a; --panel:#1e2125; --ink:#e8eaed; --muted:#9aa1ab; --line:#33373d;
+    --accent:#5b9dff; --accent-ink:#0b1220; --ok:#56c88a; --warn:#f0a85a; --err:#ff7b7b; --info:#7db4ff;
+    --chip-ok:#18301f; --chip-warn:#3a2a12; --chip-err:#3b1b1b; --chip-info:#16273d;
+    --stage:#f3f7fa;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel);display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+header h1{margin:0;font-size:18px}
+header span{color:var(--muted);font-size:13px}
+main{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;padding:16px;max-width:1400px;margin:0 auto}
+@media (max-width:900px){main{grid-template-columns:1fr;padding:12px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.card h2{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input[type=number]{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg input{display:none}
+.seg label{margin:0;padding:6px 12px;cursor:pointer;color:var(--ink);font-size:13px}
+.seg input:checked+label{background:var(--accent);color:var(--accent-ink)}
+button{font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:6px 10px;border-radius:7px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600;padding:10px 14px;width:100%}
+button:disabled{opacity:.5;cursor:not-allowed}
+.small{font-size:12px;color:var(--muted)}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:18px;text-align:center;cursor:pointer;color:var(--muted)}
+.drop.over{border-color:var(--accent);color:var(--ink)}
+.drop strong{color:var(--ink)}
+.check{display:flex;gap:8px;align-items:center;margin:10px 0 0;font-size:14px;color:var(--ink)}
+.stage{background:var(--stage);border:1px solid var(--line);border-radius:10px;display:flex;justify-content:center;align-items:center;min-height:320px;position:relative;overflow:hidden}
+.stage img{max-width:100%;height:auto;max-height:78vh;cursor:crosshair;display:block}
+.stage .empty{color:#8a8f98;padding:60px 20px;text-align:center}
+.busy{position:absolute;top:10px;right:12px;font-size:12px;color:#555;background:#ffffffcc;padding:2px 8px;border-radius:99px;display:none}
+.pad{display:grid;grid-template-columns:repeat(3,38px);gap:4px}
+.pad button{padding:6px 0;text-align:center}
+.stage img{touch-action:none;user-select:none;-webkit-user-drag:none}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.stat{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.stat b{display:block;font-size:18px}
+.stat span{font-size:12px;color:var(--muted)}
+.chips{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.chip{padding:7px 10px;border-radius:8px;font-size:13.5px}
+.chip.ok{background:var(--chip-ok);color:var(--ok)} .chip.warn{background:var(--chip-warn);color:var(--warn)}
+.chip.err{background:var(--chip-err);color:var(--err)} .chip.info{background:var(--chip-info);color:var(--info)}
+.bars{margin-top:12px;display:grid;gap:5px}
+.bar{display:grid;grid-template-columns:78px 1fr 64px;gap:8px;align-items:center;font-size:12.5px;color:var(--muted)}
+.bar .t{height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+.bar .t div{height:100%;background:var(--accent);border-radius:99px}
+.bar .t div.over{background:var(--err)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:5px 6px;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+tr.pick{cursor:pointer} tr.pick:hover{background:var(--bg)}
+.bad{color:var(--err)} .good{color:var(--ok)}
+progress{width:100%;height:10px}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px;max-height:170px;overflow:auto;white-space:pre-wrap;margin:10px 0 0}
+.results img{width:100%;border:1px solid var(--line);border-radius:8px;background:#fff}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+@media (max-width:700px){.grid2{grid-template-columns:1fr}}
+a.btn{display:inline-block;text-decoration:none;border:1px solid var(--accent);color:var(--accent);padding:7px 12px;border-radius:7px;font-weight:600;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>ShadowLamp</h1>
+  <span>Silueta → caja de lámpara de sombra (STL)</span>
+</header>
+<main>
+<aside>
+  <div class="card">
+    <h2>1 · Silueta</h2>
+    <div class="drop" id="drop"><strong>Elegí un PNG</strong> o arrastralo acá<br><span class="small">negro sobre fondo claro, o con transparencia</span></div>
+    <input type="file" id="file" accept="image/*" hidden>
+    <div class="small" id="fileinfo" style="margin-top:8px"></div>
+    <label class="check"><input type="checkbox" id="invert"> Invertir colores (silueta blanca sobre negro)</label>
+  </div>
+
+  <div class="card">
+    <h2>2 · Tamaño, LED y forma</h2>
+    <div class="row" style="justify-content:space-between">
+      <span class="seg"><input type="radio" name="dim" id="dim-alto" value="alto" checked><label for="dim-alto">Alto</label><input type="radio" name="dim" id="dim-ancho" value="ancho"><label for="dim-ancho">Ancho</label></span>
+      <span class="small">de la sombra sobre la pared</span>
+    </div>
+    <label for="size">Tamaño de la sombra (cm)</label>
+    <input type="number" id="size" value="77.2" min="5" max="400" step="0.5">
+    <label for="led">Altura del LED (mm, desde la base de la caja)</label>
+    <input type="number" id="led" value="95.5" min="40" max="300" step="0.5">
+    <div class="small" style="margin-top:6px">Es la altura del <em>punto luminoso</em>, no la del tubo. Cambia mucho la forma: medila en tu lámpara.</div>
+    <label for="maxh">Tope de altura de las paredes (mm)</label>
+    <input type="number" id="maxh" placeholder="automático" min="30" max="300" step="0.5">
+    <label>Forma de la lámpara</label>
+    <span class="seg"><input type="radio" name="shape" id="shape-box" value="box" checked><label for="shape-box">Caja (4 paredes)</label><input type="radio" name="shape" id="shape-circle" value="circle"><label for="shape-circle">Circular</label></span>
+    <div id="radiusrow" hidden>
+      <label for="radius">Radio interior (mm)</label>
+      <input type="number" id="radius" value="50" min="20" max="150" step="1">
+      <div class="small" style="margin-top:6px">Una sola pieza en forma de anillo, centrada en el LED. Con un radio mayor entra más figura, pero la lámpara es más grande.</div>
+    </div>
+    <label for="thick">Espesor de las paredes (mm)</label>
+    <input type="number" id="thick" value="2" min="0.4" max="20" step="0.2">
+    <div class="small" style="margin-top:6px">La cara interior queda fija y el material crece hacia afuera: la sombra no cambia. Recomendado 1,2 mm o más.</div>
+  </div>
+
+  <div class="card">
+    <h2>3 · Posición</h2>
+    <label for="angle">Giro (grados, antihorario)</label>
+    <div class="row"><input type="range" id="angle" min="-180" max="180" step="1" value="0" style="flex:1"><input type="number" id="anglen" value="0" step="1" style="width:76px"></div>
+    <div class="row" style="margin-top:8px">
+      <button data-rot="-90">−90°</button><button data-rot="-15">−15°</button><button data-rot="-1">−1°</button>
+      <button data-rot="1">+1°</button><button data-rot="15">+15°</button><button data-rot="90">+90°</button>
+    </div>
+    <label class="check"><input type="checkbox" id="flip"> Espejar (izquierda ↔ derecha)</label>
+    <label>Punto focal (posición del LED sobre la figura)</label>
+    <div class="row">
+      <span class="seg"><input type="radio" name="foc" id="foc-auto" value="auto" checked><label for="foc-auto">Automático</label><input type="radio" name="foc" id="foc-man" value="man"><label for="foc-man">Manual</label></span>
+    </div>
+    <div class="small" style="margin-top:6px">Para ponerlo a mano, hacé clic o <b>arrastrá</b> la lámpara sobre la vista previa.</div>
+    <label>Mover la lámpara dentro de la silueta</label>
+    <div class="row" style="align-items:flex-start">
+      <div class="pad">
+        <span></span><button data-nudge="0,1" title="Arriba">▲</button><span></span>
+        <button data-nudge="-1,0" title="Izquierda">◀</button><button data-nudge="0,-1" title="Abajo">▼</button><button data-nudge="1,0" title="Derecha">▶</button>
+      </div>
+      <div style="flex:1">
+        <label for="step" style="margin-top:0">Paso (cm sobre la pared)</label>
+        <input type="number" id="step" value="1" min="0.1" max="20" step="0.5">
+        <div class="small" id="ledpos" style="margin-top:6px"></div>
+      </div>
+    </div>
+    <div class="small" style="margin-top:6px">También con las flechas del teclado (con la vista previa seleccionada).</div>
+    <div class="row" style="margin-top:10px"><button id="scan">Probar giros automáticamente</button><button id="reset">Reiniciar</button></div>
+  </div>
+
+  <div class="card">
+    <h2>4 · Generar</h2>
+    <div class="seg" style="width:100%"><input type="radio" name="q" id="q-fast" value="fast" checked><label for="q-fast" style="flex:1;text-align:center">Rápida (~10 s)</label><input type="radio" name="q" id="q-final" value="final"><label for="q-final" style="flex:1;text-align:center">Final (~2 min)</label></div>
+    <label class="check"><input type="checkbox" id="sim" checked> Simular la sombra al terminar</label>
+    <label class="check"><input type="checkbox" id="base" checked> Incluir la base (placa + poste roscado del LED)</label>
+    <label class="check"><input type="checkbox" id="keepfl"> Dejar las piezas flotantes dentro de la caja</label>
+    <div style="margin-top:12px"><button class="primary" id="gen" disabled>Generar STL</button></div>
+    <div class="small" style="margin-top:8px">Usá «Rápida» para probar y «Final» para imprimir.</div>
+  </div>
+</aside>
+
+<section>
+  <div class="card">
+    <h2>Vista previa sobre la pared</h2>
+    <div class="stage" id="stage">
+      <div class="empty" id="empty">Cargá una silueta para ver cómo cae sobre la pared.</div>
+      <img id="prev" alt="Vista previa" tabindex="0" draggable="false" hidden>
+      <div class="busy" id="busy">calculando…</div>
+    </div>
+    <div class="legend">
+      <span><i style="background:#3e4652"></i>sombra</span>
+      <span><i style="background:#f58c28"></i>detrás de huecos (posible pieza suelta)</span>
+      <span><i style="background:#e13c3c"></i>pared demasiado alta</span>
+      <span><i style="background:#fff;border:3px solid #f0be00;border-radius:50%"></i>LED</span>
+      <span><i style="border:2px solid #1e78c8;background:transparent"></i><b id="fplabel" style="font-weight:400">lámpara (12 × 15 cm)</b></span>
+    </div>
+    <div class="stats" id="stats" style="margin-top:14px"></div>
+    <div class="bars" id="bars"></div>
+    <div class="chips" id="chips"></div>
+  </div>
+
+  <div class="card" id="scancard" hidden>
+    <h2>Giros probados</h2>
+    <div class="small" id="scanmsg"></div>
+    <progress id="scanprog" max="1" value="0" hidden></progress>
+    <table id="scantab" hidden><thead><tr><th>Giro</th><th>Visible desde el LED</th><th>Pared máx.</th><th>Ancho × alto</th></tr></thead><tbody></tbody></table>
+    <div class="small" style="margin-top:6px">Ordenado por la parte de la silueta que ve el LED sin huecos. Hacé clic en una fila para aplicar ese giro.</div>
+  </div>
+
+  <div class="card results" id="jobcard" hidden>
+    <h2>Resultado</h2>
+    <progress id="jobprog" max="1" value="0"></progress>
+    <pre id="joblog"></pre>
+    <div id="jobout" hidden>
+      <div class="chips" id="jobchips"></div>
+      <div class="row" style="margin-top:12px">
+        <a class="btn" id="dlzip" href="/api/zip">Descargar todo (ZIP)</a>
+        <button id="openf">Abrir carpeta</button>
+        <span class="small" id="outpath"></span>
+      </div>
+      <div class="grid2" id="jobimgs"></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = (x, d = 1) => Number(x).toLocaleString('es-AR', {minimumFractionDigits: d, maximumFractionDigits: d});
+let loaded = false, focal = null, seq = 0, timer = null, last = null;
+
+async function api(path, body, opts = {}) {
+  const r = await fetch(path, body === undefined ? {} : {method: 'POST', body: opts.raw ? body : JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function params(extra = {}) {
+  return Object.assign({
+    invert: $('invert').checked, angle: +$('anglen').value || 0, flip: $('flip').checked,
+    dim: document.querySelector('input[name=dim]:checked').value, size_cm: +$('size').value, led: +$('led').value,
+    max_height: $('maxh').value === '' ? null : +$('maxh').value, focal: focal,
+    shape: document.querySelector('input[name=shape]:checked').value,
+    radius: $('radius').value === '' ? null : +$('radius').value,
+    thickness: $('thick').value === '' ? null : +$('thick').value,
+  }, extra);
+}
+
+/* ---------------- cargar ---------------- */
+$('drop').onclick = () => $('file').click();
+['dragover', 'dragenter'].forEach(e => $('drop').addEventListener(e, ev => {ev.preventDefault(); $('drop').classList.add('over');}));
+['dragleave', 'drop'].forEach(e => $('drop').addEventListener(e, ev => {ev.preventDefault(); $('drop').classList.remove('over');}));
+$('drop').addEventListener('drop', ev => { if (ev.dataTransfer.files[0]) loadFile(ev.dataTransfer.files[0]); });
+$('file').onchange = () => { if ($('file').files[0]) loadFile($('file').files[0]); };
+async function loadFile(f) {
+  try {
+    const j = await api('/api/load?name=' + encodeURIComponent(f.name), await f.arrayBuffer(), {raw: true});
+    loaded = true; focal = null; $('foc-auto').checked = true;
+    $('fileinfo').textContent = `${j.name} — ${j.w}×${j.h} px, figura de ${j.bw}×${j.bh} px`;
+    $('gen').disabled = false;
+    schedule(0);
+  } catch (e) { $('fileinfo').textContent = '⚠ ' + e.message; }
+}
+
+/* ---------------- vista previa ---------------- */
+function schedule(ms = 220) { clearTimeout(timer); timer = setTimeout(() => refresh(), ms); }
+let inflight = false, pending = null;
+async function refresh(click, nudge) {
+  if (!loaded) return;
+  if (inflight) {                                               // solo un pedido a la vez; queda el último
+    if (nudge && !click && pending && pending.nudge && !pending.click) pending.nudge = [pending.nudge[0] + nudge[0], pending.nudge[1] + nudge[1]];
+    else pending = {click, nudge};
+    return;
+  }
+  inflight = true; $('busy').style.display = 'block';
+  const my = ++seq;
+  try {
+    const extra = {};
+    if (click) extra.click = click;
+    if (nudge) extra.nudge = nudge;
+    const j = await api('/api/preview', params(extra));
+    if (my === seq) {
+      last = j;
+      if (click || nudge || j.manual) { focal = j.focal; $('foc-man').checked = true; }
+      $('prev').src = j.image; $('prev').hidden = false; $('empty').hidden = true;
+      stats(j);
+    }
+  } catch (e) {
+    $('chips').innerHTML = `<div class="chip err">${e.message}</div>`;
+  } finally {
+    inflight = false; $('busy').style.display = 'none';
+    if (pending) { const q = pending; pending = null; refresh(q.click, q.nudge); }
+  }
+}
+function stats(j) {
+  $('stats').innerHTML = [
+    [`${fmt(j.w_cm)} × ${fmt(j.h_cm)} cm`, 'tamaño de la sombra (ancho × alto)'],
+    [`${fmt(j.need)} mm`, `pared más alta necesaria (tope ${fmt(j.zmax)} mm)`],
+    [`${fmt(100 * j.score, 0)} %`, 'de la silueta visible desde el LED'],
+    [`${fmt(j.reach_cm, 0)} cm`, 'alcance máximo desde el LED'],
+  ].map(([b, s]) => `<div class="stat"><b>${b}</b><span>${s}</span></div>`).join('');
+  const names = {superior: 'Superior', inferior: 'Inferior', izquierda: 'Izquierda', derecha: 'Derecha', circular: 'Anillo'};
+  const fp = j.footprint;
+  $('fplabel').textContent = fp[0] === 'circle' ? `lámpara (Ø ${fmt(2 * fp[1] / 10)} cm)` : `lámpara (${fmt(2 * fp[1] / 10)} × ${fmt(2 * fp[2] / 10)} cm)`;
+  $('bars').innerHTML = Object.keys(j.walls).map(k => {
+    const v = j.walls[k], pct = Math.min(100, 100 * v / j.zmax), over = v > j.zmax;
+    return `<div class="bar"><span>${names[k]}</span><div class="t"><div class="${over ? 'over' : ''}" style="width:${pct}%"></div></div><span>${fmt(v)} mm</span></div>`;
+  }).join('');
+  const w = j.warnings.map(x => `<div class="chip ${x.kind}">${x.text}</div>`);
+  if (!w.length) w.push('<div class="chip ok">Todo en orden: la figura entra en la lámpara y el LED la ve entera.</div>');
+  $('chips').innerHTML = w.join('');
+  $('ledpos').textContent = j.led_cm ? `LED a ${fmt(j.led_cm[0])} cm del borde izquierdo y ${fmt(j.led_cm[1])} cm del borde superior de la figura.` : '';
+}
+let dragging = false;
+const uv = ev => { const r = $('prev').getBoundingClientRect(); return [(ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height]; };
+$('prev').addEventListener('pointerdown', ev => { dragging = true; $('prev').setPointerCapture(ev.pointerId); $('prev').focus(); refresh(uv(ev)); });
+$('prev').addEventListener('pointermove', ev => { if (dragging) refresh(uv(ev)); });
+['pointerup', 'pointercancel'].forEach(e => $('prev').addEventListener(e, () => { dragging = false; }));
+const stepMm = () => 10 * Math.max(0.1, +$('step').value || 1);
+document.querySelectorAll('[data-nudge]').forEach(b => b.onclick = () => {
+  const [x, y] = b.dataset.nudge.split(',').map(Number); refresh(null, [x * stepMm(), y * stepMm()]);
+});
+document.addEventListener('keydown', ev => {
+  if (document.activeElement !== $('prev')) return;
+  const m = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]}[ev.key];
+  if (!m) return;
+  ev.preventDefault(); const k = ev.shiftKey ? 5 : 1; refresh(null, [m[0] * k * stepMm(), m[1] * k * stepMm()]);
+});
+
+/* ---------------- controles ---------------- */
+function setAngle(v) {
+  v = Math.round(v); while (v > 180) v -= 360; while (v < -180) v += 360;
+  $('angle').value = v; $('anglen').value = v; schedule();
+}
+$('angle').oninput = () => setAngle(+$('angle').value);
+$('anglen').oninput = () => { $('angle').value = $('anglen').value; schedule(); };
+document.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => setAngle((+$('anglen').value || 0) + +b.dataset.rot));
+['invert', 'flip', 'size', 'led', 'maxh', 'radius', 'thick'].forEach(i => $(i).addEventListener('input', () => {
+  if (i === 'invert') { focal = null; $('foc-auto').checked = true; }
+  schedule();
+}));
+document.querySelectorAll('input[name=dim]').forEach(r => r.onchange = () => schedule());
+document.querySelectorAll('input[name=shape]').forEach(r => r.onchange = () => {
+  $('radiusrow').hidden = document.querySelector('input[name=shape]:checked').value !== 'circle'; schedule(0);
+});
+document.querySelectorAll('input[name=foc]').forEach(r => r.onchange = () => { if (r.value === 'auto' && r.checked) { focal = null; schedule(0); } });
+$('reset').onclick = () => { $('anglen').value = 0; $('angle').value = 0; $('flip').checked = false; focal = null; $('foc-auto').checked = true; schedule(0); };
+
+/* ---------------- probar giros ---------------- */
+$('scan').onclick = async () => {
+  if (!loaded) return;
+  $('scancard').hidden = false; $('scantab').hidden = true; $('scanprog').hidden = false; $('scanprog').value = 0;
+  $('scanmsg').textContent = 'Probando giros de 15° en 15°…';
+  try {
+    await api('/api/scan', params({step: 15, focal: null}));
+    const poll = async () => {
+      const s = await api('/api/scan');
+      $('scanprog').value = s.total ? s.done / s.total : 0;
+      if (s.state === 'running') return setTimeout(poll, 500);
+      $('scanprog').hidden = true;
+      if (s.state === 'error') { $('scanmsg').textContent = '⚠ ' + s.error; return; }
+      showScan(s.results);
+    };
+    poll();
+  } catch (e) { $('scanmsg').textContent = '⚠ ' + e.message; }
+};
+function showScan(res) {
+  res.sort((a, b) => (a.over > 0.001) - (b.over > 0.001) || Math.round(100 * b.score) - Math.round(100 * a.score) || a.need - b.need);
+  $('scanmsg').textContent = `${res.length} giros evaluados con el tamaño y el LED actuales.`;
+  $('scantab').hidden = false;
+  $('scantab').querySelector('tbody').innerHTML = res.slice(0, 14).map(r => {
+    const a = r.angle > 180 ? r.angle - 360 : r.angle;
+    return `<tr class="pick" data-a="${a}" data-f="${r.flip ? 1 : 0}"><td>${a}°${r.flip ? ' (espejado)' : ''}</td>` +
+      `<td class="${r.score > .9 ? 'good' : r.score < .7 ? 'bad' : ''}">${fmt(100 * r.score, 0)} %</td>` +
+      `<td class="${r.over > .001 ? 'bad' : ''}">${fmt(r.need)} mm${r.over > .001 ? ' ✗' : ''}</td><td>${fmt(r.w_cm, 0)} × ${fmt(r.h_cm, 0)} cm</td></tr>`;
+  }).join('');
+  $('scantab').querySelectorAll('tr.pick').forEach(tr => tr.onclick = () => {
+    $('flip').checked = tr.dataset.f === '1'; focal = null; $('foc-auto').checked = true; setAngle(+tr.dataset.a);
+  });
+}
+
+/* ---------------- generar ---------------- */
+$('gen').onclick = async () => {
+  $('gen').disabled = true; $('jobcard').hidden = false; $('jobout').hidden = true; $('joblog').textContent = '';
+  $('jobprog').value = 0;
+  try {
+    await api('/api/generate', params({quality: document.querySelector('input[name=q]:checked').value,
+      simulate: $('sim').checked, keep_floating: $('keepfl').checked, base: $('base').checked}));
+    $('jobcard').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    pollJob();
+  } catch (e) { $('joblog').textContent = '⚠ ' + e.message; $('gen').disabled = false; }
+};
+async function pollJob() {
+  const j = await api('/api/job');
+  $('jobprog').value = j.progress || 0;
+  $('joblog').textContent = (j.log || []).join('\n'); $('joblog').scrollTop = 1e6;
+  if (j.state === 'running') return setTimeout(pollJob, 700);
+  $('gen').disabled = false;
+  if (j.state === 'error') { $('joblog').textContent += '\n⚠ ' + j.error; return; }
+  $('jobout').hidden = false;
+  $('outpath').textContent = j.out;
+  const chips = [];
+  if (j.ungrounded) chips.push('<div class="chip err">Ninguna pieza apoya en la base: el LED quedó fuera de la figura. Movelo hacia el cuerpo y generá de nuevo.</div>');
+  chips.push(`<div class="chip ok">${j.params && j.params.shape === 'circle' ? 'Lámpara circular lista' : 'Caja ensamblada lista'}: ${j.box ? j.box.bodies + ' cuerpo, ' + (j.box.watertight ? 'malla cerrada' : 'malla ABIERTA') + ', ' + fmt(j.box.volume_cm3) + ' cm³' : 'sin ensamblar'}.</div>`);
+  if (j.base) chips.push(`<div class="chip ${j.base.with_base_bodies === 1 && j.base.with_base_watertight ? 'ok' : 'warn'}">Con base: ${j.base.with_base_bodies} cuerpo, ${j.base.with_base_watertight ? 'malla cerrada' : 'malla ABIERTA'}.${j.base.cable_slot ? '' : ' Sin agujero de cable (radio muy chico).'}</div>`);
+  if (j.iou != null) chips.push(`<div class="chip ${j.iou > .97 ? 'ok' : 'warn'}">La sombra simulada coincide ${fmt(100 * j.iou)} % con la silueta.</div>`);
+  if (j.empty && j.empty.length) chips.push(`<div class="chip info">Sin material (no hay silueta en su sector): pared ${j.empty.join(', ')}. No se generó.</div>`);
+  if (!j.floating) chips.push('<div class="chip ok">Sin piezas flotantes.</div>');
+  if (j.floating) chips.push(`<div class="chip warn">${j.floating} pieza(s) flotante(s) quedaron en la carpeta «Opcional»: no se pueden imprimir en el aire.</div>`);
+  (j.warnings || []).filter(w => w.kind === 'err').forEach(w => chips.push(`<div class="chip err">${w.text}</div>`));
+  $('jobchips').innerHTML = chips.join('');
+  const imgs = ['simulacion.png'].concat((j.files || []).filter(f => f.endsWith(' vista.png'))).filter(f => (j.files || []).includes(f));
+  $('jobimgs').innerHTML = imgs.map(f => `<img alt="${f}" src="/api/file?inline=1&path=${encodeURIComponent(f)}&t=${Date.now()}">`).join('');
+}
+$('openf').onclick = () => api('/api/open').catch(e => alert(e.message));
+api('/api/job').then(j => { if (j.state === 'running') { $('jobcard').hidden = false; pollJob(); } }).catch(() => {});
+</script>
+</body>
+</html>

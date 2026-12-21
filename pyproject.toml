@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shadowlamp"
+version = "0.1.0"
+description = "Genera las paredes (STL) de una lámpara de sombra a partir de una silueta"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy", "scipy", "scikit-image", "opencv-python-headless", "trimesh", "manifold3d",
+  "embreex", "rtree", "fast-simplification", "pillow", "matplotlib",
+]
+
+[project.scripts]
+shadowlamp = "shadowlamp.cli:main"
+shadowlamp-app = "shadowlamp.app.server:main"
+
+[tool.setuptools.packages.find]
+include = ["shadowlamp*"]
+
+[tool.setuptools.package-data]
+"shadowlamp.app" = ["static/*"]
+"shadowlamp" = ["assets/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

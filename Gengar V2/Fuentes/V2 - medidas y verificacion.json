@@ -1,0 +1,54 @@
+{
+  "full_iou": 0.9956585071907458,
+  "occlusion_projection_mm": [
+    184.8566610455312,
+    228.87015177065769
+  ],
+  "unavoidable_outside_target_fraction": 0.0,
+  "usable_target_fraction": 0.7744158506251694,
+  "led_mm": 87.0,
+  "standoff_mm": 15.0,
+  "lip_mm": 27.7,
+  "cavity_mm": [
+    120.0,
+    150.0
+  ],
+  "front_focus_px": [
+    188,
+    262
+  ],
+  "drawer_mm": [
+    119.7,
+    149.7,
+    71.0
+  ],
+  "shell_mm": [
+    126.0,
+    156.0,
+    72.307
+  ],
+  "switch_opening_mm": [
+    15.2,
+    10.2
+  ],
+  "outer_switch_window_mm": [
+    22.0,
+    14.8
+  ],
+  "booth_depth_mm": 25.0,
+  "switch_center_yz_mm": [
+    -44.0,
+    13.2
+  ],
+  "union_has_overlap_mm3": 0.0,
+  "keyhole_mm": [
+    9.978302001953125,
+    15.981462478637695
+  ],
+  "float_cases": {
+    "[-0.12, 0.0, 0.0]": 0.0,
+    "[0.12, 0.0, 0.0]": 0.0,
+    "[0.0, -0.12, 0.0]": 0.0,
+    "[0.0, 0.12, 0.0]": 0.0
+  }
+}

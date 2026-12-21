@@ -1,0 +1,23 @@
+{
+  "cajon_volumen_retocado_mm3": 1322.5192431893158,
+  "decoracion_area_mm2": 2204.198784663553,
+  "cajon_cerrado": true,
+  "cuerpos": 1,
+  "volutas": 6,
+  "marco_lineas": 2,
+  "profundidad_mm": 0.6,
+  "pared_restante_nominal_mm": 1.4,
+  "espesores_trazo_mm": [
+    1.4,
+    1.55,
+    1.6
+  ],
+  "medidas_cajon_mm": [
+    119.7,
+    149.7,
+    71.0
+  ],
+  "sha256_carcasa": "16b6f4467d84ec47c2bada1472e785cbb3f285653417a3e2e92a078d81499ea5",
+  "sha256_cajon": "4f407bf45ea04bdad94dd61604357443dc1af92eaadeca64f6416efbc374d8d0",
+  "pixeles_de_sombra_modificados": 0
+}

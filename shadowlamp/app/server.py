@@ -90,8 +90,8 @@ def get_mask(invert):
 def read_params(d):
     p = dict(
         invert=bool(d.get("invert")), angle=_num(d, "angle", 0.0, -720, 720), flip=bool(d.get("flip")),
-        dim=d.get("dim", "alto"), size_cm=_num(d, "size_cm", 77.2, 5, 400), led=_num(d, "led", 95.5, 40, 300),
-        max_height=_num(d, "max_height", None, 30, 300), wall_height=_num(d, "wall_height", None, 20, 290),
+        dim=d.get("dim", "alto"), size_cm=_num(d, "size_cm", 77.2, 5, 400), led=_num(d, "led", G.DEFAULT_LED_HEIGHT, 30, 290),
+        wall_height=_num(d, "wall_height", None, 20, 290),
         base_height=_num(d, "base_height", 0.0, 0, 250), tower_height=_num(d, "tower_height", POST_TOP, MIN_TOWER, MAX_TOWER),
         focal=d.get("focal"), click=d.get("click"), nudge=d.get("nudge"),
         shape=d.get("shape", "box"), radius=_num(d, "radius", None, G.MIN_RADIUS, G.MAX_RADIUS),
@@ -139,7 +139,7 @@ def prepare(p, want_focal=True, mask=None, fast=False):
         p["focal"] = list(unmap_point(M, focal_t))
         manual = True
     kw = dict(height_cm=p["size_cm"] if p["dim"] == "alto" else None,
-              width_cm=p["size_cm"] if p["dim"] == "ancho" else None, max_height=p["max_height"],
+              width_cm=p["size_cm"] if p["dim"] == "ancho" else None,
               shape=p["shape"], radius=p["radius"], thickness=p["thickness"], base_height=p["base_height"],
               tower_height=p["tower_height"], wall_height=p["wall_height"])
     if not manual:
@@ -151,7 +151,7 @@ def prepare(p, want_focal=True, mask=None, fast=False):
             with S.lock:
                 S.focal_cache[key] = fc
         focal_t = (fc[0], fc[1])
-    P = PL.plan(mask_t, p["led"], focal=focal_t, **kw)
+    P = PL.plan(mask_t, G.model_z(p["led"]), focal=focal_t, **kw)
     return mask_t, M, P, unmap_point(M, (P["fx"], P["fy"])), manual
 
 
@@ -193,7 +193,7 @@ def api_preview(d):
         emitter=P["emitter"], base_height=P["base_height"], tower_height=P["tower_height"], recommend=P["recommend"],
         shape=P["shape"], radius=P["radius"], thickness=P["thickness"], footprint=list(P["footprint"]),
         led=p["led"], led_cm=[float((P["fx"] - P["xs"].min()) * P["s_wall"] / 10), float((P["fy"] - P["ys"].min()) * P["s_wall"] / 10)],
-        reach_cm=float(np.nanmax(P["rho"]) * (p["led"] - 10) / p["led"] / 10) if len(P["rho"]) else 0,
+        reach_cm=float(G.to_wall_scale(np.nanmax(P["rho"]), P["L"]) / 10) if len(P["rho"]) else 0,
     )
 
 
@@ -263,7 +263,7 @@ def api_generate(d):
                            preview=bool(d.get("simulate", True)), log=lambda m: job["log"].append(m),
                            progress=lambda f, m: job.__setitem__("progress", f), base=bool(d.get("base", True)))
             (out / "parametros.txt").write_text(
-                f"silueta: {stem}\nLED: {p['led']} mm (emite a {P['emitter']:g} mm de la pared)\n"
+                f"silueta: {stem}\nLED: emite a {P['emitter']:g} mm de la pared\n"
                 f"altura de la base: {P['base_height']:g} mm | torre porta LED: {P['tower_height']:g} mm\ntamaño de la sombra ({p['dim']}): {p['size_cm']} cm\n"
                 f"forma: {'circular, radio interior ' + format(P['radius'], 'g') + ' mm' if P['shape'] == 'circle' else 'caja de 4 paredes'}"
                 f" | espesor de pared: {P['thickness']:g} mm | base: {'sí' if d.get('base', True) else 'no'}\n"

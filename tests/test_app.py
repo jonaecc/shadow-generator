@@ -53,7 +53,7 @@ def test_load_and_preview_with_rotation(srv):
     st, j = call(srv, "POST", "/api/load?name=prueba.png", png_bytes())
     assert st == 200 and j["bw"] > 100
     for ang in (0, 30):
-        st, j = call(srv, "POST", "/api/preview", json.dumps({"angle": ang, "size_cm": 50, "led": 95.5}))
+        st, j = call(srv, "POST", "/api/preview", json.dumps({"angle": ang, "size_cm": 50, "led": 85.5}))
         assert st == 200
         assert j["image"].startswith("data:image/png;base64,")
         assert j["h_cm"] == pytest.approx(50, rel=1e-6)
@@ -112,9 +112,9 @@ def test_circle_and_thickness_in_preview_and_validation(srv):
 def test_preview_with_base_height_uses_wall_millimetres(srv):
     st, j = call(srv, "POST", "/api/load?name=prueba.png", png_bytes())
     assert st == 200
-    st, j = call(srv, "POST", "/api/preview", json.dumps({"size_cm": 50, "led": 95.5, "base_height": 20, "tower_height": 60}))
+    st, j = call(srv, "POST", "/api/preview", json.dumps({"size_cm": 50, "led": 85.5, "base_height": 20, "tower_height": 60}))
     assert st == 200
     assert j["emitter"] == 85.5 and j["base_height"] == 20 and j["tower_height"] == 60
     assert j["zmax"] < j["emitter"]
-    st, j = call(srv, "POST", "/api/preview", json.dumps({"size_cm": 50, "led": 95.5, "base_height": 90}))
+    st, j = call(srv, "POST", "/api/preview", json.dumps({"size_cm": 50, "led": 85.5, "base_height": 90}))
     assert st == 400 and "base" in j["error"]

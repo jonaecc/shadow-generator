@@ -9,7 +9,8 @@ trazando rayos sobre las mallas generadas y exporta STL listos para imprimir.
 
 ## Cómo funciona
 
-- La luz sale de un punto, el **LED**, en `(0, 0, L)`. Los rayos son rectas.
+- La luz sale de un punto, el **LED**, en `(0, 0, L)`, con la pared en `z = 0`: `L` es la distancia del LED a la
+  pared. Los rayos son rectas.
 - Las 4 láminas (3 mm de espesor) rodean al LED. Un rayo que pasa **por encima** del borde de una lámina
   ilumina la pared de la habitación; uno que choca con la lámina deja **sombra**.
 - Un punto `P` de la lámina es **sólido** si el rayo LED → `P` aterriza, sobre la pared, dentro de la silueta:
@@ -45,7 +46,7 @@ shadowlamp generate leon.png --out salida --shape circle --radius 50 --thickness
 shadowlamp generate leon.png --out salida --thickness 2          # caja de 4 paredes con 2 mm de espesor
 ```
 
-Cosas a tener en cuenta con el anillo: la parte de la silueta más cercana al LED (a menos de `R · L/(L−10)` ≈ 1,12 R) queda
+Cosas a tener en cuenta con el anillo: la parte de la silueta más cercana al eje (a menos de `R` sobre la pared) queda
 tapada por la propia lámpara; un radio mayor deja pasar más altura útil pero hace la pieza más grande; y todo lo de
 «detrás de huecos» (piezas flotantes) funciona igual que en la caja.
 
@@ -71,10 +72,11 @@ Todas estas medidas son en mm **desde la pared** (la cara trasera de la base):
 | Opción | Qué hace | Por defecto |
 |---|---|---|
 | `--base-height` | Alto de la base o caja que va dentro de las paredes. Hasta ahí las paredes quedan macizas (borde biselado hacia el LED) y la silueta solo se recorta por encima. | 0 |
-| `--wall-height` | Tope de altura de las paredes (igual que `--max-height`, pero en medida real). | automático |
+| `--led-height` | Altura del punto de luz (el LED encendido, no la punta del tubo). | 85,5 |
+| `--wall-height` | Tope de altura de las paredes. | automático |
 | `--tower-height` | Alto de la torre porta LED de `Base.STL`. Se estira el tramo liso: el pie y la rosca no cambian. | 45 |
 
-`--led-height` es la excepción: está en coordenadas del modelo y el punto de luz queda a **ese valor menos 10 mm** de la pared (95,5 → 85,5).
+Si venís de una versión anterior: `--led-height` se daba 10 mm más alto (95,5 era un LED a 85,5 mm de la pared). Restá 10 a los valores que tengas guardados. `--max-height` se reemplazó por `--wall-height` (también 10 menos).
 
 Si la base tapa zonas que la silueta quiere iluminadas (más de 0,5 cm²), el programa recomienda un `--led-height`, `--wall-height` y `--tower-height` que las liberan. No los aplica solo: hay que volver a generar (en la app, botón «Aplicar alturas recomendadas»). Lo que libera la zona es subir el punto de luz; las paredes y la torre acompañan.
 
@@ -145,21 +147,21 @@ Como el ejecutable no está firmado, Windows SmartScreen o macOS Gatekeeper pued
 ```bash
 # 1) generar la caja desde una silueta (negra sobre fondo claro, o con transparencia);
 #    --rotate 20 gira 20° antihorario, --flip espeja
-shadowlamp generate leon.png --out salida --led-height 95.5 --height-cm 60 --rotate 20 --preview
+shadowlamp generate leon.png --out salida --led-height 85.5 --height-cm 60 --rotate 20 --preview
 
 # 2) simular la sombra de unas paredes STL cualesquiera
-shadowlamp simulate salida --led-height 95.5 --out simulacion.png
+shadowlamp simulate salida --led-height 85.5 --out simulacion.png
 
 # 3) plantilla en blanco con los 4 sectores
 shadowlamp template --out plantilla.png
 
 # 4) calibrar altura del LED y escala contra un juego de paredes de referencia
-shadowlamp calibrate paredes_referencia.stl silueta_de_diseno.png --led-min 93 --led-max 98
+shadowlamp calibrate paredes_referencia.stl silueta_de_diseno.png --led-min 83 --led-max 88
 ```
 
 `generate` hace, en orden: busca el punto focal (o usá `--focal x,y`), convierte el tamaño pedido sobre la
 pared real a la escala de cálculo, sube el tope de altura de pared si la figura lo necesita (por pasos de
-0,5 mm, hasta LED − 6 mm; fijalo con `--max-height`), avisa si tiene partes detrás de huecos, genera y limpia
+0,5 mm, hasta LED − 6 mm; fijalo con `--wall-height`), avisa si tiene partes detrás de huecos, genera y limpia
 las mallas (fragmentos, no-manifold, decimado), **ensambla la caja** y, con `--preview`, simula la sombra de la
 caja ensamblada y la compara con la silueta.
 
@@ -192,27 +194,27 @@ salientes que cuelguen sobre vacío, porque van a necesitar soporte.
 ## Resultados de validación
 
 Contra las paredes de un modelo comercial de referencia (lámpara de Zoro, de terceros; **no está en este repo**),
-con el LED calibrado en **95,5 mm**:
+con el LED calibrado a **85,5 mm de la pared**:
 
 | Prueba | Izq. | Der. | Sup. | Inf. |
 |---|---|---|---|---|
 | Entrada = sombra exacta del modelo de referencia | 99,2 % | 99,3 % | 99,2 % | 99,2 % |
 | Entrada = silueta PNG dibujada aparte | 95,4 % | 95,1 % | 95,1 % | 74,4 % |
 
-Coincidencia de material en un corte a mitad de espesor (z ≥ 35 mm). La diferencia de espesor es de 0,01 mm con
+Coincidencia de material en un corte a mitad de espesor (a 25 mm de la pared o más). La diferencia de espesor es de 0,01 mm con
 la entrada exacta. En la segunda fila, la pared inferior baja porque el modelo de referencia agrega una cúpula
 de pasto que la silueta dibujada no tiene. La sombra de las paredes generadas reproduce la silueta con un
 IoU de 0,992.
 
 ## Límites conocidos
 
-- **La altura del LED manda.** Pasar de 88 a 95,5 mm cambia la figura entera. Hay que medir la altura del
+- **La altura del LED manda.** Pasar de 78 a 85,5 mm cambia la figura entera. Hay que medir la altura del
   **punto luminoso**, no la del tubo que lo sostiene. `calibrate` la estima contra un modelo conocido, y una
   medida del tamaño real de la sombra la afina (1 mm de LED ≈ 3,5 cm de alto de sombra en la caja de referencia).
 - **Amplificación de errores.** Un milímetro de error en la altura de una pared se vuelve decenas de milímetros
   en los bordes lejanos de la sombra. Imprimí con capas finas.
-- **Tamaño máximo.** Con paredes de hasta 84 mm, el radio de la sombra llega a ~47 cm en los sectores
-  laterales y ~60 cm arriba y abajo (medido en z = 0; ×0,895 sobre la pared real, porque la caja apoya en z = 10).
+- **Tamaño máximo.** Con paredes de hasta 74 mm y el LED a 85,5 mm, el radio de la sombra llega a ~42 cm en
+  los sectores laterales y ~54 cm arriba y abajo.
 - **Óptica ideal.** El LED real no es un punto perfecto: espere algo de penumbra en los bordes.
 - **Sin prueba de impresión todavía:** todo está validado contra el modelo de referencia, no contra una pieza impresa.
 

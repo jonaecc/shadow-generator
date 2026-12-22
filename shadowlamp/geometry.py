@@ -1,6 +1,7 @@
 """Constantes geométricas de la caja de referencia (120 x 150 mm exteriores, láminas de 3 mm).
 
-Sistema de coordenadas del modelo (el mismo del STL original):
+Sistema de coordenadas del modelo (el mismo del STL original). Es interno: la línea de comandos y la aplicación
+piden y muestran todas las alturas desde la pared, y convierten con model_z().
   - El LED está sobre el eje, en (0, 0, L).
   - La caja apoya en la pared a z = WALL_PLANE_Z (10 mm).
   - Las láminas arrancan en z = Z_BASE y suben hasta Z_MAX como máximo.
@@ -10,7 +11,7 @@ import numpy as np
 WALL_PLANE_Z = 10.0
 Z_BASE = 10.0
 Z_MAX = 84.0
-DEFAULT_LED_HEIGHT = 95.5          # mm, calibrado con el modelo de ejemplo (ver docs/METODO.md)
+DEFAULT_LED_HEIGHT = 85.5          # mm desde la pared, calibrado con el modelo de ejemplo (ver docs/METODO.md)
 
 INNER_HALF_X = 57.0                # semiancho interior (caras internas de las láminas izquierda/derecha)
 INNER_HALF_Y = 72.0                # semialto interior (caras internas de las láminas superior/inferior)
@@ -53,6 +54,11 @@ def resolve_lamp(shape="box", radius=None, thickness=None):
         if not MIN_RADIUS <= r <= MAX_RADIUS:
             raise ValueError(f"el radio interior debe estar entre {MIN_RADIUS} y {MAX_RADIUS} mm")
     return shape, r, t
+
+
+def model_z(height):
+    """Altura medida desde la pared -> z del modelo."""
+    return height + WALL_PLANE_Z
 
 
 def base_scale(L, base_height):

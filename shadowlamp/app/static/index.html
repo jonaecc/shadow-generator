@@ -103,11 +103,17 @@ a.btn{display:inline-block;text-decoration:none;border:1px solid var(--accent);c
     </div>
     <label for="size">Tamaño de la sombra (cm)</label>
     <input type="number" id="size" value="77.2" min="5" max="400" step="0.5">
-    <label for="led">Altura del LED (mm, desde la base de la caja)</label>
+    <label for="led">Altura del LED (mm, coordenadas del modelo)</label>
     <input type="number" id="led" value="95.5" min="40" max="300" step="0.5">
-    <div class="small" style="margin-top:6px">Es la altura del <em>punto luminoso</em>, no la del tubo. Cambia mucho la forma: medila en tu lámpara.</div>
-    <label for="maxh">Tope de altura de las paredes (mm)</label>
-    <input type="number" id="maxh" placeholder="automático" min="30" max="300" step="0.5">
+    <div class="small" style="margin-top:6px">Es la altura del <em>punto luminoso</em>, no la del tubo. Cambia mucho la forma. <b id="emitter">Emite a 85,5 mm de la pared.</b></div>
+    <label for="baseh">Altura de la base o caja (mm desde la pared)</label>
+    <input type="number" id="baseh" value="0" min="0" max="250" step="0.5">
+    <div class="small" style="margin-top:6px">Hasta esa altura las paredes quedan macizas; la silueta solo se recorta por encima.</div>
+    <label for="wallh">Tope de altura de las paredes (mm desde la pared)</label>
+    <input type="number" id="wallh" placeholder="automático" min="20" max="290" step="0.5">
+    <label for="towerh">Altura de la torre porta LED (mm desde la pared)</label>
+    <input type="number" id="towerh" value="45" min="14" max="280" step="0.5">
+    <div class="small" style="margin-top:6px">La torre sostiene el LED; el punto de luz tiene que quedar a la altura indicada arriba.</div>
     <label>Forma de la lámpara</label>
     <span class="seg"><input type="radio" name="shape" id="shape-box" value="box" checked><label for="shape-box">Caja (4 paredes)</label><input type="radio" name="shape" id="shape-circle" value="circle"><label for="shape-circle">Circular</label></span>
     <div id="radiusrow" hidden>
@@ -174,11 +180,13 @@ a.btn{display:inline-block;text-decoration:none;border:1px solid var(--accent);c
       <span><i style="background:#f58c28"></i>detrás de huecos (posible pieza suelta)</span>
       <span><i style="background:#e13c3c"></i>pared demasiado alta</span>
       <span><i style="background:#fff;border:3px solid #f0be00;border-radius:50%"></i>LED</span>
+      <span><i style="border:2px solid #963caa;background:transparent"></i>siempre en sombra por la base</span>
       <span><i style="border:2px solid #1e78c8;background:transparent"></i><b id="fplabel" style="font-weight:400">lámpara (12 × 15 cm)</b></span>
     </div>
     <div class="stats" id="stats" style="margin-top:14px"></div>
     <div class="bars" id="bars"></div>
     <div class="chips" id="chips"></div>
+    <div style="margin-top:8px"><button id="apply" hidden>Aplicar alturas recomendadas</button></div>
   </div>
 
   <div class="card" id="scancard" hidden>
@@ -221,7 +229,9 @@ function params(extra = {}) {
   return Object.assign({
     invert: $('invert').checked, angle: +$('anglen').value || 0, flip: $('flip').checked,
     dim: document.querySelector('input[name=dim]:checked').value, size_cm: +$('size').value, led: +$('led').value,
-    max_height: $('maxh').value === '' ? null : +$('maxh').value, focal: focal,
+    wall_height: $('wallh').value === '' ? null : +$('wallh').value, focal: focal,
+    base_height: $('baseh').value === '' ? 0 : +$('baseh').value,
+    tower_height: $('towerh').value === '' ? null : +$('towerh').value,
     shape: document.querySelector('input[name=shape]:checked').value,
     radius: $('radius').value === '' ? null : +$('radius').value,
     thickness: $('thick').value === '' ? null : +$('thick').value,
@@ -269,6 +279,7 @@ async function refresh(click, nudge) {
     }
   } catch (e) {
     $('chips').innerHTML = `<div class="chip err">${e.message}</div>`;
+    $('apply').hidden = true;
   } finally {
     inflight = false; $('busy').style.display = 'none';
     if (pending) { const q = pending; pending = null; refresh(q.click, q.nudge); }
@@ -291,6 +302,8 @@ function stats(j) {
   const w = j.warnings.map(x => `<div class="chip ${x.kind}">${x.text}</div>`);
   if (!w.length) w.push('<div class="chip ok">Todo en orden: la figura entra en la lámpara y el LED la ve entera.</div>');
   $('chips').innerHTML = w.join('');
+  $('apply').hidden = !(j.recommend && j.recommend.ok);
+  $('emitter').textContent = `Emite a ${fmt(j.emitter)} mm de la pared; la torre llega a ${fmt(j.tower_height)} mm.`;
   $('ledpos').textContent = j.led_cm ? `LED a ${fmt(j.led_cm[0])} cm del borde izquierdo y ${fmt(j.led_cm[1])} cm del borde superior de la figura.` : '';
 }
 let dragging = false;
@@ -317,7 +330,7 @@ function setAngle(v) {
 $('angle').oninput = () => setAngle(+$('angle').value);
 $('anglen').oninput = () => { $('angle').value = $('anglen').value; schedule(); };
 document.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => setAngle((+$('anglen').value || 0) + +b.dataset.rot));
-['invert', 'flip', 'size', 'led', 'maxh', 'radius', 'thick'].forEach(i => $(i).addEventListener('input', () => {
+['invert', 'flip', 'size', 'led', 'wallh', 'baseh', 'towerh', 'radius', 'thick'].forEach(i => $(i).addEventListener('input', () => {
   if (i === 'invert') { focal = null; $('foc-auto').checked = true; }
   schedule();
 }));
@@ -326,6 +339,12 @@ document.querySelectorAll('input[name=shape]').forEach(r => r.onchange = () => {
   $('radiusrow').hidden = document.querySelector('input[name=shape]:checked').value !== 'circle'; schedule(0);
 });
 document.querySelectorAll('input[name=foc]').forEach(r => r.onchange = () => { if (r.value === 'auto' && r.checked) { focal = null; schedule(0); } });
+$('apply').onclick = () => {
+  const r = last && last.recommend;
+  if (!r || !r.ok) return;
+  $('led').value = r.led_height; $('wallh').value = r.wall_height; $('towerh').value = r.tower_height;
+  schedule(0);
+};
 $('reset').onclick = () => { $('anglen').value = 0; $('angle').value = 0; $('flip').checked = false; focal = null; $('foc-auto').checked = true; schedule(0); };
 
 /* ---------------- probar giros ---------------- */

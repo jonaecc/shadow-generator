@@ -26,17 +26,21 @@ def cmd_generate(a):
     try:
         P = PL.plan(mask, a.led_height, height_cm=a.height_cm, width_cm=a.width_cm,
                     mm_per_px_wall=a.mm_per_px_wall, focal=focal, max_height=a.max_height,
-                    shape=a.shape, radius=a.radius, thickness=a.thickness)
+                    shape=a.shape, radius=a.radius, thickness=a.thickness, base_height=a.base_height,
+                    tower_height=a.tower_height, wall_height=a.wall_height)
     except ValueError as e:
         sys.exit(str(e))
     if P["shape"] == "circle":
         print(f"lámpara circular: radio interior {P['radius']:g} mm, espesor de pared {P['thickness']:g} mm")
     else:
         print(f"caja de 4 paredes: espesor de pared {P['thickness']:g} mm")
-    print(f"LED a {P['L']} mm | punto focal en píxel ({P['fx']:.0f}, {P['fy']:.0f}) | "
+    print(f"LED emitiendo a {P['emitter']:g} mm de la pared (--led-height {P['L']:g}) | base {P['base_height']:g} mm"
+          + ("" if a.no_base else f" | torre {P['tower_height']:g} mm: el soporte y el LED aportan "
+                                  f"{P['emitter'] - P['tower_height']:g} mm"))
+    print(f"punto focal en píxel ({P['fx']:.0f}, {P['fy']:.0f}) | "
           f"{100*P['score']:.0f} % de la silueta visible desde el LED")
     print(f"figura: {P['w_cm']:.1f} x {P['h_cm']:.1f} cm sobre la pared | {P['s_wall']:.3f} mm/px")
-    print(f"altura de pared máxima requerida: {P['need']:.1f} mm (tope {P['zmax']} mm) | "
+    print(f"altura de pared requerida: {P['need'] - 10:.1f} mm sobre la pared (tope {P['zmax'] - 10:g} mm) | "
           f"{100*P['over']:.2f} % de la silueta excede el tope")
     for kind, msg in PL.warnings(P):
         print(("AVISO: " if kind != "info" else "nota: ") + msg)
@@ -86,13 +90,20 @@ def main(argv=None):
     g = sp.add_parser("generate", help="silueta (PNG) -> 4 paredes STL")
     g.add_argument("image")
     g.add_argument("--out", default="salida")
-    g.add_argument("--led-height", type=float, default=95.5, help="altura del punto luminoso (mm, desde la base de la caja)")
+    g.add_argument("--led-height", type=float, default=95.5, help="altura del punto luminoso en coordenadas del modelo (mm): queda a ese valor MENOS 10 de la pared")
+    g.add_argument("--base-height", type=float, default=0.0,
+                   help="altura (mm desde la pared) de la base o caja que va dentro de las paredes; hasta ahí quedan macizas")
+    g.add_argument("--tower-height", type=float, default=None,
+                   help="altura (mm desde la pared) de la torre porta LED de Base.STL (por defecto 45)")
     g.add_argument("--focal", help="píxel del LED en la imagen, 'x,y' (por defecto se busca solo)")
     g.add_argument("--height-cm", type=float, help="alto de la figura sobre la pared real")
     g.add_argument("--width-cm", type=float, help="ancho de la figura sobre la pared real")
     g.add_argument("--mm-per-px-wall", type=float, help="escala sobre la pared real")
     g.add_argument("--invert", action="store_true", help="silueta blanca sobre fondo negro")
-    g.add_argument("--max-height", type=float, default=None, help="altura máxima de las paredes (mm, z absoluto). Por defecto: 84, o más si la figura lo necesita (máx. LED - 6)")
+    tope = g.add_mutually_exclusive_group()
+    tope.add_argument("--wall-height", type=float, default=None,
+                      help="altura máxima de las paredes, en mm desde la pared (como --max-height, pero en medida real)")
+    tope.add_argument("--max-height", type=float, default=None, help="altura máxima de las paredes (mm, z absoluto). Por defecto: 84, o más si la figura lo necesita (máx. LED - 6)")
     g.add_argument("--shape", choices=("box", "circle"), default="box",
                    help="box = caja de 4 paredes (por defecto), circle = lámpara circular de una sola pieza")
     g.add_argument("--radius", type=float, default=None,

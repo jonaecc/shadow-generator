@@ -144,7 +144,7 @@ def find_focal(mask, grid=15, **ray_kw):
 
 
 # ----------------------------------------------------------------------------- paredes
-def _wall_volume(plate, SD, L, s, fx, fy, h, z0, zmax, sigma):
+def _wall_volume(plate, SD, L, s, fx, fy, h, z0, zmax, sigma, forced=None):
     """Campo f de la lámina en una grilla (u, d, z). Se deja SIN recortar dentro de una caja ampliada `2h` por cada lado
     (fuera vale -1): recortar el campo con la distancia a las caras (min) lo satura cerca de ellas y falsea la
     interpolación de marching cubes (el borde superior bajaba ~0,2 mm con celdas de 0,5 mm). La caja exacta se aplica
@@ -167,6 +167,9 @@ def _wall_volume(plate, SD, L, s, fx, fy, h, z0, zmax, sigma):
         col = fx + xy[..., 0] * mag / s
         row = fy - xy[..., 1] * mag / s
         sdv[:, :, k] = ndimage.map_coordinates(SD, [row, col], order=1, mode="constant", cval=-200.0) * s / mag
+        if forced is not None:      # zona de la base: sólido si el rayo aterriza en este rectángulo, sin mirar la silueta
+            inside_base = np.minimum(forced[0] - np.abs(xy[..., 0]) * mag, forced[1] - np.abs(xy[..., 1]) * mag)
+            sdv[:, :, k] = np.maximum(sdv[:, :, k], inside_base / mag)
     if sigma > 0:
         sdv = ndimage.gaussian_filter(sdv, sigma)
     inside = (((us >= u0 - m) & (us <= u1 + m))[:, None, None] & ((ds >= d0 - m) & (ds <= d1 + m))[None, :, None]
@@ -247,18 +250,18 @@ def _postprocess(m, min_faces, target_faces, solid=None):
 
 
 def build_wall(name, SD, L, s, fx, fy, h=0.25, z0=Z_BASE, zmax=Z_MAX, sigma=0.5, min_faces=400, target_faces=None,
-               thickness=G.DEFAULT_THICKNESS):
+               thickness=G.DEFAULT_THICKNESS, forced=None):
     """Genera una pared. Devuelve (malla, info). `s` = mm/px en el plano z = 0.
     Si la silueta no cae en esta pared (no hay nada que proyectar) devuelve (None, info con empty=True)."""
     plate = G.plates(thickness)[name]
-    vol, grid = _wall_volume(plate, SD, L, s, fx, fy, h, z0, zmax, sigma)
+    vol, grid = _wall_volume(plate, SD, L, s, fx, fy, h, z0, zmax, sigma, forced)
     if float(vol.max()) <= 0:            # ningún punto de la lámina es sólido
         return _empty()
     return _postprocess(_to_mesh(vol, grid, h), min_faces, target_faces, _plate_box(plate, z0, zmax))
 
 
 # ----------------------------------------------------------------------------- lámpara circular
-def _ring_volume(SD, L, s, fx, fy, h, z0, zmax, sigma, r0, r1):
+def _ring_volume(SD, L, s, fx, fy, h, z0, zmax, sigma, r0, r1, forced=None):
     """Campo escalar del anillo r0 <= r <= r1 en una grilla (theta, r, z). Mismo criterio que las láminas:
     un punto es sólido si el rayo LED -> P cae dentro de la silueta. Theta es periódico (se cierra con una columna extra)."""
     g, m = 3 * h, 2 * h                       # extensión de la grilla y margen de la pieza ampliada (ver _wall_volume)
@@ -277,6 +280,8 @@ def _ring_volume(SD, L, s, fx, fy, h, z0, zmax, sigma, r0, r1):
         col = fx + X * mag / s
         row = fy - Y * mag / s
         sdv[:, :, k] = ndimage.map_coordinates(SD, [row, col], order=1, mode="constant", cval=-200.0) * s / mag
+        if forced is not None:
+            sdv[:, :, k] = np.maximum(sdv[:, :, k], (forced - np.hypot(X, Y) * mag) / mag)
     if sigma > 0:
         sdv = ndimage.gaussian_filter(sdv, sigma, mode=("wrap", "nearest", "nearest"))
     inside = (((rs >= r0 - m) & (rs <= r1 + m))[None, :, None] & ((zs >= z0 - m) & (zs <= zmax + m))[None, None, :])
@@ -296,10 +301,10 @@ def _ring_to_mesh(vol, grid):
 
 
 def build_ring(SD, L, s, fx, fy, radius, thickness=G.DEFAULT_THICKNESS, h=0.25, z0=Z_BASE, zmax=Z_MAX, sigma=0.5,
-               min_faces=400, target_faces=None):
+               min_faces=400, target_faces=None, forced=None):
     """Genera la lámpara circular: un anillo de radio interior `radius` y espesor `thickness` (crece hacia afuera).
     Devuelve (malla, info) igual que build_wall."""
-    vol, grid = _ring_volume(SD, L, s, fx, fy, h, z0, zmax, sigma, radius, radius + thickness)
+    vol, grid = _ring_volume(SD, L, s, fx, fy, h, z0, zmax, sigma, radius, radius + thickness, forced)
     if float(vol.max()) <= 0:
         return _empty()
     segments = int(min(max(720, grid[3]), 3600))
@@ -307,14 +312,21 @@ def build_ring(SD, L, s, fx, fy, radius, thickness=G.DEFAULT_THICKNESS, h=0.25, 
                         solids.annulus(radius, radius + thickness, z0, zmax, segments))
 
 
-def generate(mask, L, s_floor, fx, fy, blur=1.0, shape="box", radius=None, thickness=None, **kw):
+def generate(mask, L, s_floor, fx, fy, blur=1.0, shape="box", radius=None, thickness=None, base_height=0.0, **kw):
     """Genera la lámpara. `s_floor` = mm/px en el plano z = 0 (ver geometry.to_floor_scale).
     shape="box": las 4 paredes {izquierda, derecha, superior, inferior}. shape="circle": un anillo {"circular"}
     de radio interior `radius` mm. `thickness` = espesor de pared en mm (cara interior fija, crece hacia afuera).
+    `base_height` = altura en mm (desde la pared) de la base que hay dentro de las paredes: hasta ahí las paredes
+    quedan macizas (con el borde biselado hacia el LED) y la silueta solo se recorta por encima.
     Devuelve {nombre: (malla, info)}."""
     shape, radius, thickness = G.resolve_lamp(shape, radius, thickness)
     pad = 800
     SD = signed_distance(np.pad(mask, pad), blur)
+    forced = None
+    if base_height > 0:
+        k = G.base_scale(L, base_height)
+        forced = radius * k if shape == "circle" else (G.INNER_HALF_X * k, G.INNER_HALF_Y * k)
     if shape == "circle":
-        return {"circular": build_ring(SD, L, s_floor, fx + pad, fy + pad, radius, thickness, **kw)}
-    return {n: build_wall(n, SD, L, s_floor, fx + pad, fy + pad, thickness=thickness, **kw) for n in G.PLATES}
+        return {"circular": build_ring(SD, L, s_floor, fx + pad, fy + pad, radius, thickness, forced=forced, **kw)}
+    return {n: build_wall(n, SD, L, s_floor, fx + pad, fy + pad, thickness=thickness, forced=forced, **kw)
+            for n in G.PLATES}

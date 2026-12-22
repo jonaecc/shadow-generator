@@ -4,11 +4,66 @@ from pathlib import Path
 import numpy as np
 
 from . import geometry as G
+from .base import MAX_TOWER, MIN_TOWER, POST_TOP
 from .generate import find_focal, required_heights, generate
 from .transform import transform, map_point
 
 DEFAULT_ZMAX = G.Z_MAX
 MIN_PRINTABLE = 1.2      # mm: por debajo de esto el aviso de pared frágil
+LOST_TOL_CM2 = 0.5       # luz tapada por la base que se considera despreciable
+LED_MARGIN = 6.0         # mm mínimos entre el borde de la pared (o de la base) y el punto de luz
+MAX_EMITTER = 280.0      # mm desde la pared: hasta dónde se busca al recomendar subir el LED
+
+
+def lost_light_cm2(mask, emitter, s_wall, fx, fy, base_height, shape="box", radius=None, thickness=G.DEFAULT_THICKNESS):
+    """Área (cm²) sobre la pared que la silueta quiere iluminada y que la base tapa. Todo en mm reales:
+    `emitter` = altura del punto de luz sobre la pared. La base oscurece la huella interior ampliada por
+    emitter / (emitter - base_height); lo que ya queda debajo de la lámpara no cuenta."""
+    if base_height <= 0:
+        return 0.0
+    k = emitter / (emitter - base_height)
+    circle = shape == "circle"
+    a, b = (radius, radius) if circle else (G.INNER_HALF_X, G.INNER_HALF_Y)
+    step = max(0.5, max(a, b) * k / 300)
+    X, Y = np.meshgrid(np.arange(-a * k, a * k, step) + step / 2, np.arange(-b * k, b * k, step) + step / 2)
+    if circle:
+        rho = np.hypot(X, Y)
+        zone = (rho <= a * k) & (rho > a + thickness)
+    else:
+        zone = (np.abs(X) > a + thickness) | (np.abs(Y) > b + thickness)
+    col = np.floor(fx + X / s_wall + 0.5).astype(int)
+    row = np.floor(fy - Y / s_wall + 0.5).astype(int)
+    inside = (col >= 0) & (col < mask.shape[1]) & (row >= 0) & (row < mask.shape[0])
+    dark = np.zeros(X.shape, bool)
+    dark[inside] = mask[row[inside], col[inside]] > 0
+    return float((zone & ~dark).sum()) * step * step / 100
+
+
+def recommend(mask, L, s_wall, fx, fy, base_height, tower_height, shape="box", radius=None,
+              thickness=G.DEFAULT_THICKNESS):
+    """LED, paredes y torre necesarios para que la base no tape nada de la silueta. None si ya no tapa.
+    Alturas en mm desde la pared, salvo `led_height`, que es el valor para --led-height."""
+    emitter = L - G.Z_BASE
+
+    def lost(e):
+        return lost_light_cm2(mask, e, s_wall, fx, fy, base_height, shape, radius, thickness)
+
+    if lost(emitter) <= LOST_TOL_CM2:
+        return None
+    if lost(MAX_EMITTER) > LOST_TOL_CM2:
+        return dict(ok=False, max_emitter=MAX_EMITTER)
+    lo, hi = int(np.floor(emitter * 2)), int(MAX_EMITTER * 2)      # pasos de 0,5 mm
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        lo, hi = (lo, mid) if lost(mid / 2) <= LOST_TOL_CM2 else (mid, hi)
+    new = hi / 2
+    L2 = new + G.Z_BASE
+    h, _ = required_heights(mask, L2, G.to_floor_scale(s_wall, L2), fx, fy, radius=radius)
+    ok = np.isfinite(h)
+    need = float(h[ok].max()) - G.Z_BASE if ok.any() else 0.0
+    wall = max(np.ceil((need + 0.3) * 2) / 2, G.Z_MAX - G.Z_BASE, np.ceil(base_height * 2) / 2)
+    return dict(ok=True, emitter=new, led_height=L2, wall_height=float(min(wall, new - LED_MARGIN)),
+                tower_height=float(min(tower_height + (new - emitter), MAX_TOWER)))
 
 
 def prepare(mask, angle=0.0, flip=False):
@@ -17,11 +72,29 @@ def prepare(mask, angle=0.0, flip=False):
 
 
 def plan(mask, L, height_cm=None, width_cm=None, mm_per_px_wall=None, focal=None, max_height=None, grid=15,
-         shape="box", radius=None, thickness=None):
+         shape="box", radius=None, thickness=None, base_height=0.0, tower_height=None, wall_height=None):
     """Calcula tamaño, punto focal y verificaciones de viabilidad SIN generar mallas (rápido).
     `focal` en píxeles de `mask` (None = automático). Lanza ValueError si falta algo.
-    shape: "box" (4 láminas) o "circle" (anillo de radio interior `radius` mm). thickness: espesor de pared en mm."""
+    shape: "box" (4 láminas) o "circle" (anillo de radio interior `radius` mm). thickness: espesor de pared en mm.
+    base_height, tower_height y wall_height van en mm desde la pared; `L` y `max_height` en coordenadas del modelo
+    (10 mm más). wall_height y max_height son dos formas de fijar el mismo tope: usá una sola."""
     shape, radius, thickness = G.resolve_lamp(shape, radius, thickness)
+    base_height = float(base_height or 0.0)
+    tower_height = POST_TOP if tower_height is None else float(tower_height)
+    if wall_height is not None:
+        if max_height is not None:
+            raise ValueError("indicá la altura de pared una sola vez (wall_height o max_height)")
+        max_height = float(wall_height) + G.Z_BASE
+    emitter = L - G.Z_BASE
+    if base_height < 0:
+        raise ValueError("la altura de la base no puede ser negativa")
+    if base_height > 0 and base_height > emitter - LED_MARGIN:
+        raise ValueError(f"la base ({base_height:g} mm) tiene que quedar al menos {LED_MARGIN:g} mm por debajo del punto "
+                         f"de luz, que está a {emitter:g} mm de la pared: subí el LED o bajá la base")
+    if max_height is not None and base_height > 0 and max_height - G.Z_BASE < base_height:
+        raise ValueError(f"las paredes ({max_height - G.Z_BASE:g} mm) no pueden ser más bajas que la base ({base_height:g} mm)")
+    if not MIN_TOWER <= tower_height <= MAX_TOWER:
+        raise ValueError(f"la altura de la torre debe estar entre {MIN_TOWER:g} y {MAX_TOWER:g} mm")
     ys, xs = np.nonzero(mask)
     if len(xs) == 0:
         raise ValueError("la imagen no tiene silueta (probá invertir los colores)")
@@ -51,8 +124,12 @@ def plan(mask, L, height_cm=None, width_cm=None, mm_per_px_wall=None, focal=None
             zmax, raised = DEFAULT_ZMAX, False
     else:
         zmax, raised = float(max_height), False
+    zmax = max(zmax, G.Z_BASE + base_height) if base_height > 0 else zmax
     over = float((h > zmax).mean())
-    return dict(L=L, fx=fx, fy=fy, score=score, s_wall=s_wall, s_floor=s_floor, bw=bw, bh=bh,
+    lost = lost_light_cm2(mask, emitter, s_wall, fx, fy, base_height, shape, radius, thickness)
+    rec = recommend(mask, L, s_wall, fx, fy, base_height, tower_height, shape, radius, thickness)
+    return dict(base_height=base_height, tower_height=tower_height, emitter=emitter, lost_cm2=lost, recommend=rec,
+                L=L, fx=fx, fy=fy, score=score, s_wall=s_wall, s_floor=s_floor, bw=bw, bh=bh,
                 w_cm=bw * s_wall / 10, h_cm=bh * s_wall / 10, need=need, zmax=zmax, raised=raised, over=over,
                 h=h, rho=rho, xs=xs, ys=ys, area=int(len(xs)),
                 shape=shape, radius=radius, thickness=thickness, footprint=G.footprint(shape, radius, thickness))
@@ -60,9 +137,26 @@ def plan(mask, L, height_cm=None, width_cm=None, mm_per_px_wall=None, focal=None
 
 def warnings(P):
     w = []
+    top, need = P["zmax"] - G.Z_BASE, P["need"] - G.Z_BASE
+    rec = P.get("recommend")
+    if rec and rec["ok"]:
+        w.append(("warn", f"La base de {P['base_height']:g} mm tapa {P['lost_cm2']:.1f} cm² que la silueta quiere iluminados. "
+                          f"Para liberarlos volvé a generar con el LED emitiendo a {rec['emitter']:g} mm de la pared "
+                          f"(--led-height {rec['led_height']:g}), paredes de {rec['wall_height']:g} mm "
+                          f"(--wall-height {rec['wall_height']:g}) y torre de {rec['tower_height']:g} mm "
+                          f"(--tower-height {rec['tower_height']:g}). Lo que manda es la altura del punto de luz: "
+                          "agrandar solo la torre o las paredes no alcanza."))
+    elif rec:
+        w.append(("warn", f"La base de {P['base_height']:g} mm tapa {P['lost_cm2']:.1f} cm² que la silueta quiere iluminados, "
+                          f"y ni con el LED a {rec['max_emitter']:g} mm se liberan: agrandá la sombra, mové el punto focal "
+                          "o bajá la base."))
+    if P["tower_height"] >= P["emitter"]:
+        w.append(("err", f"La torre ({P['tower_height']:g} mm) llega hasta el punto de luz o más arriba: el LED tiene que "
+                         f"emitir a {P['emitter']:g} mm de la pared. Bajá la torre o subí el LED."))
     if P["over"] > 0.001:
-        w.append(("err", f"El {100*P['over']:.1f} % de la silueta necesita paredes más altas que {P['zmax']:.1f} mm "
-                         f"(máx. necesario {P['need']:.1f} mm): reducí el tamaño o subí el LED."))
+        w.append(("err", f"El {100*P['over']:.1f} % de la silueta necesita paredes más altas que {top:.1f} mm "
+                         f"(máx. necesario {need:.1f} mm): subí --wall-height (el LED tiene que quedar al menos "
+                         f"{LED_MARGIN:g} mm más arriba que las paredes), reducí el tamaño o subí el LED."))
     if P["score"] < 0.90:
         w.append(("info", f"Hasta el {100*(1-P['score']):.0f} % de la silueta queda detrás de huecos vistos desde el LED (naranja). "
                           "Es un tope: solo son piezas flotantes si no se conectan con el resto por los costados; "
@@ -71,8 +165,7 @@ def warnings(P):
         w.append(("info", f"Espesor de {P['thickness']:g} mm: es menos de 3 perímetros de una boquilla de 0,4 mm, "
                           "la pared quedará frágil (conviene 1,2 mm o más)."))
     if P["raised"]:
-        w.append(("info", f"Se sube el tope de las paredes a {P['zmax']:.1f} mm (la figura necesita {P['need']:.1f} mm; "
-                          "el modelo de referencia llega a 83)."))
+        w.append(("info", f"Se sube el tope de las paredes a {top:.1f} mm (la figura necesita {need:.1f} mm)."))
     return w
 
 
@@ -106,7 +199,7 @@ def build(mask, P, out, resolution=0.25, faces=150000, box=True, keep_floating=F
     step(0.02, ("Generando la lámpara circular" if circle else "Generando las 4 paredes") + " (puede tardar uno o dos minutos)...")
     W = generate(mask, L, P["s_floor"], P["fx"], P["fy"], h=resolution, zmax=P["zmax"],
                  target_faces=None if faces is None else faces,
-                 shape=P["shape"], radius=P["radius"], thickness=P["thickness"])
+                 shape=P["shape"], radius=P["radius"], thickness=P["thickness"], base_height=P["base_height"])
     res = dict(files=[], floating=0, iou=None, box=None, empty=[], ungrounded=False)
     for name, (mesh, info) in W.items():
         if mesh is None:
@@ -129,7 +222,7 @@ def build(mask, P, out, resolution=0.25, faces=150000, box=True, keep_floating=F
         res["files"].append(f"{label}.STL")
         shown = bx
         if base:
-            bs, binfo = build_base(P["shape"], P["radius"], P["thickness"])
+            bs, binfo = build_base(P["shape"], P["radius"], P["thickness"], tower_height=P["tower_height"])
             at_floor(bs).export(out / "Base.STL")
             res["files"].append("Base.STL")
             shown, how = attach_base(bx, bs)
@@ -163,7 +256,7 @@ def build(mask, P, out, resolution=0.25, faces=150000, box=True, keep_floating=F
             log(f"AVISO: {len(R['floating'])} pieza(s) flotante(s) quedaron fuera de la caja (no se imprimen en el aire); "
                 "están en Opcional/ en su posición, por si querés pegarlas a mano.")
     if base and not box:
-        bs, _ = build_base(P["shape"], P["radius"], P["thickness"])
+        bs, _ = build_base(P["shape"], P["radius"], P["thickness"], tower_height=P["tower_height"])
         at_floor(bs).export(out / "Base.STL")
         res["files"].append("Base.STL")
     for name, mesh in meshes.items():

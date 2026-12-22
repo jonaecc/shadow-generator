@@ -113,6 +113,14 @@ def render(mask, P, out_side=760):
                 a = a if not flip else math.pi - a
                 e = (int(c[0] + L * math.cos(a)), int(c[1] - L * math.sin(a)))
                 cv2.line(img, c, e, (170, 165, 160), 1, cv2.LINE_AA)
+    if P.get("base_height", 0) > 0:          # zona que la base deja siempre en sombra
+        k_base = P["emitter"] / (P["emitter"] - P["base_height"])
+        if kind == "circle":
+            cv2.circle(img, c, int(round(P["radius"] * k_base * px_per_mm)), (170, 60, 150), 2, cv2.LINE_AA)
+        else:
+            ex, ey = G.INNER_HALF_X * k_base * px_per_mm, G.INNER_HALF_Y * k_base * px_per_mm
+            cv2.rectangle(img, (int(c[0] - ex), int(c[1] - ey)), (int(c[0] + ex), int(c[1] + ey)),
+                          (170, 60, 150), 2, cv2.LINE_AA)
     cv2.circle(img, c, 9, (255, 255, 255), -1, cv2.LINE_AA)
     cv2.circle(img, c, 9, (0, 190, 240), 3, cv2.LINE_AA)
     cv2.drawMarker(img, c, (0, 90, 130), cv2.MARKER_CROSS, 22, 1, cv2.LINE_AA)

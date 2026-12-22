@@ -19,7 +19,9 @@ from . import solids
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 PLATE_T = 1.0                 # mm, espesor de la placa
-POST_TOP = 45.0               # mm sobre la cara inferior de la placa (arriba está el hueco roscado)
+POST_TOP = 45.0               # mm sobre la cara inferior de la placa (arriba está el hueco roscado); altura por defecto
+MIN_TOWER, MAX_TOWER = 14.0, 280.0
+STRETCH_Z = 20.0              # corte en el tramo liso del poste: lo de arriba (la rosca) se desplaza al cambiar la altura
 POST_FOOT_R = 14.1            # mm, radio del acuerdo en el pie del poste
 SLOT_CLEARANCE = 2.0          # mm mínimos entre el agujero del cable y el pie del poste
 
@@ -38,6 +40,15 @@ def _slot():
     return c, np.asarray(d["centro"], float), float(d["largo"])
 
 
+def _tower(height):
+    """El poste original estirado o acortado para que termine a `height` mm, sin deformar el pie ni la rosca."""
+    m = _post().copy()
+    v = m.vertices.copy()
+    v[v[:, 2] > STRETCH_Z, 2] += height - POST_TOP
+    m.vertices = v
+    return m
+
+
 def slot_center(shape="box", radius=None):
     """Centro del agujero del cable en el plano de la placa, o None si no cabe (anillo muy chico).
     Conserva la distancia original entre el agujero y la cara interior de la pared (lado +y)."""
@@ -51,10 +62,12 @@ def slot_center(shape="box", radius=None):
     return float(centro[0]), y
 
 
-def build_base(shape="box", radius=None, thickness=G.DEFAULT_THICKNESS, z=G.Z_BASE, segments=1440):
+def build_base(shape="box", radius=None, thickness=G.DEFAULT_THICKNESS, z=G.Z_BASE, segments=1440, tower_height=POST_TOP):
     """Base como malla trimesh cerrada. Devuelve (malla, info)."""
     import manifold3d as mf
     shape, radius, thickness = G.resolve_lamp(shape, radius, thickness)
+    if not MIN_TOWER <= tower_height <= MAX_TOWER:
+        raise ValueError(f"la altura de la torre debe estar entre {MIN_TOWER:g} y {MAX_TOWER:g} mm")
     if shape == "circle":
         plate = mf.Manifold.cylinder(PLATE_T, radius + thickness, radius + thickness, segments)
     else:
@@ -65,8 +78,8 @@ def build_base(shape="box", radius=None, thickness=G.DEFAULT_THICKNESS, z=G.Z_BA
         contour, _, _ = _slot()
         cs = mf.CrossSection([contour + np.asarray(ctr)])
         plate = plate - mf.Manifold.extrude(cs, PLATE_T + 2).translate((0, 0, -1))
-    body = plate + solids.to_manifold(_post())
+    body = plate + solids.to_manifold(_tower(tower_height))
     mesh = solids.from_manifold(body)
     mesh.apply_translation([0, 0, z])
-    return mesh, dict(cable_slot=ctr is not None, slot_center=ctr, plate=PLATE_T, post_top=z + POST_TOP,
+    return mesh, dict(cable_slot=ctr is not None, slot_center=ctr, plate=PLATE_T, post_top=z + tower_height,
                       watertight=bool(mesh.is_watertight), faces=len(mesh.faces))

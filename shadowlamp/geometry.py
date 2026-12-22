@@ -55,6 +55,12 @@ def resolve_lamp(shape="box", radius=None, thickness=None):
     return shape, r, t
 
 
+def base_scale(L, base_height):
+    """Factor por el que se agranda, en el plano z = 0, la zona que tapa una base de `base_height` mm
+    (medida desde la pared): el rayo LED -> P cruza la cara interior a esa altura o por debajo."""
+    return L / (L - Z_BASE - base_height)
+
+
 def footprint(shape="box", radius=None, thickness=DEFAULT_THICKNESS):
     """Huella exterior de la lámpara sobre la pared: ('rect', semiancho, semialto) o ('circle', radio)."""
     if shape == "circle":

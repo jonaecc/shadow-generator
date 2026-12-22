@@ -24,6 +24,7 @@ import numpy as np
 
 from .. import geometry as G
 from .. import pipeline as PL
+from ..base import MAX_TOWER, MIN_TOWER, POST_TOP
 from ..generate import find_focal, load_mask
 from ..transform import map_point, transform, unmap_point
 from . import preview as PV
@@ -90,7 +91,9 @@ def read_params(d):
     p = dict(
         invert=bool(d.get("invert")), angle=_num(d, "angle", 0.0, -720, 720), flip=bool(d.get("flip")),
         dim=d.get("dim", "alto"), size_cm=_num(d, "size_cm", 77.2, 5, 400), led=_num(d, "led", 95.5, 40, 300),
-        max_height=_num(d, "max_height", None, 30, 300), focal=d.get("focal"), click=d.get("click"), nudge=d.get("nudge"),
+        max_height=_num(d, "max_height", None, 30, 300), wall_height=_num(d, "wall_height", None, 20, 290),
+        base_height=_num(d, "base_height", 0.0, 0, 250), tower_height=_num(d, "tower_height", POST_TOP, MIN_TOWER, MAX_TOWER),
+        focal=d.get("focal"), click=d.get("click"), nudge=d.get("nudge"),
         shape=d.get("shape", "box"), radius=_num(d, "radius", None, G.MIN_RADIUS, G.MAX_RADIUS),
         thickness=_num(d, "thickness", None, G.MIN_THICKNESS, G.MAX_THICKNESS),
     )
@@ -137,7 +140,8 @@ def prepare(p, want_focal=True, mask=None, fast=False):
         manual = True
     kw = dict(height_cm=p["size_cm"] if p["dim"] == "alto" else None,
               width_cm=p["size_cm"] if p["dim"] == "ancho" else None, max_height=p["max_height"],
-              shape=p["shape"], radius=p["radius"], thickness=p["thickness"])
+              shape=p["shape"], radius=p["radius"], thickness=p["thickness"], base_height=p["base_height"],
+              tower_height=p["tower_height"], wall_height=p["wall_height"])
     if not manual:
         key = (p["invert"], round(p["angle"], 3), p["flip"], bool(fast))
         with S.lock:
@@ -174,7 +178,7 @@ def api_preview(d):
     wh = PV.wall_heights(P)
     warns = [dict(kind=k, text=t) for k, t in PL.warnings(P)]
     for n_, v_ in wh.items():
-        if v_ <= 0.0:
+        if v_ <= 0.0 and p["base_height"] <= 0:
             warns.append(dict(kind="info", text="La lámpara no proyecta nada: no hay silueta fuera de su huella." if n_ == "circular"
                               else f"La pared {n_} no proyecta nada (no hay silueta en su sector): saldrá sin esa pared."))
     if manual and not mask_t[int(round(P["fy"])), int(round(P["fx"]))]:
@@ -182,8 +186,11 @@ def api_preview(d):
         warns.insert(0, dict(kind="warn", text="El LED quedó fuera de la silueta: probá moverlo hacia adentro del cuerpo."))
     return dict(
         image="data:image/png;base64," + base64.b64encode(png).decode(),
-        focal=focal_orig, manual=manual, w_cm=P["w_cm"], h_cm=P["h_cm"], s_wall=P["s_wall"], need=P["need"], zmax=P["zmax"],
-        over=P["over"], score=P["score"], hidden=view["hidden"], walls=wh, warnings=warns,
+        focal=focal_orig, manual=manual, w_cm=P["w_cm"], h_cm=P["h_cm"], s_wall=P["s_wall"],
+        need=max(P["need"] - G.Z_BASE, 0.0), zmax=P["zmax"] - G.Z_BASE,          # alturas en mm desde la pared
+        over=P["over"], score=P["score"], hidden=view["hidden"], warnings=warns,
+        walls={n: max(v - G.Z_BASE, 0.0) for n, v in wh.items()},
+        emitter=P["emitter"], base_height=P["base_height"], tower_height=P["tower_height"], recommend=P["recommend"],
         shape=P["shape"], radius=P["radius"], thickness=P["thickness"], footprint=list(P["footprint"]),
         led=p["led"], led_cm=[float((P["fx"] - P["xs"].min()) * P["s_wall"] / 10), float((P["fy"] - P["ys"].min()) * P["s_wall"] / 10)],
         reach_cm=float(np.nanmax(P["rho"]) * (p["led"] - 10) / p["led"] / 10) if len(P["rho"]) else 0,
@@ -243,7 +250,8 @@ def api_generate(d):
     out = OUT_ROOT / f"{stem}_{datetime.now():%Y%m%d-%H%M%S}"
     job = dict(state="running", progress=0.0, log=[], out=str(out), files=[], iou=None, floating=0, box=None, error=None,
                params=dict(angle=p["angle"], flip=p["flip"], size_cm=p["size_cm"], dim=p["dim"], led=p["led"],
-                           shape=P["shape"], radius=P["radius"], thickness=P["thickness"]),
+                           shape=P["shape"], radius=P["radius"], thickness=P["thickness"],
+                           base_height=P["base_height"], tower_height=P["tower_height"]),
                warnings=[dict(kind=k, text=t) for k, t in PL.warnings(P)])
     with S.lock:
         S.job = job
@@ -255,11 +263,12 @@ def api_generate(d):
                            preview=bool(d.get("simulate", True)), log=lambda m: job["log"].append(m),
                            progress=lambda f, m: job.__setitem__("progress", f), base=bool(d.get("base", True)))
             (out / "parametros.txt").write_text(
-                f"silueta: {stem}\nLED: {p['led']} mm\ntamaño de la sombra ({p['dim']}): {p['size_cm']} cm\n"
+                f"silueta: {stem}\nLED: {p['led']} mm (emite a {P['emitter']:g} mm de la pared)\n"
+                f"altura de la base: {P['base_height']:g} mm | torre porta LED: {P['tower_height']:g} mm\ntamaño de la sombra ({p['dim']}): {p['size_cm']} cm\n"
                 f"forma: {'circular, radio interior ' + format(P['radius'], 'g') + ' mm' if P['shape'] == 'circle' else 'caja de 4 paredes'}"
                 f" | espesor de pared: {P['thickness']:g} mm | base: {'sí' if d.get('base', True) else 'no'}\n"
                 f"giro: {p['angle']} grados | espejado: {p['flip']}\npunto focal (px de la imagen original): "
-                f"{focal_orig[0]:.1f}, {focal_orig[1]:.1f}\ntope de pared: {P['zmax']} mm | calidad: {quality}\n", encoding="utf-8")
+                f"{focal_orig[0]:.1f}, {focal_orig[1]:.1f}\ntope de pared: {P['zmax'] - G.Z_BASE:g} mm desde la pared | calidad: {quality}\n", encoding="utf-8")
             job.update(files=res["files"] + ["parametros.txt"], iou=res["iou"], floating=res["floating"], box=res["box"], base=res.get("base"), empty=res["empty"], ungrounded=res["ungrounded"])
             job["state"] = "done"
         except Exception as e:                                      # noqa: BLE001

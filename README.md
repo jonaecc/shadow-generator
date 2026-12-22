@@ -64,6 +64,26 @@ de 3 mm (la de referencia) reproduce el STL original (diferencia de 0,01 mm³).
   radio es menor que ~38 mm no cabe y se omite (con aviso).
 - `--no-base` la desactiva. En la app es la casilla «Incluir la base».
 
+## Altura de la base y torre porta LED
+
+Todas estas medidas son en mm **desde la pared** (la cara trasera de la base):
+
+| Opción | Qué hace | Por defecto |
+|---|---|---|
+| `--base-height` | Alto de la base o caja que va dentro de las paredes. Hasta ahí las paredes quedan macizas (borde biselado hacia el LED) y la silueta solo se recorta por encima. | 0 |
+| `--wall-height` | Tope de altura de las paredes (igual que `--max-height`, pero en medida real). | automático |
+| `--tower-height` | Alto de la torre porta LED de `Base.STL`. Se estira el tramo liso: el pie y la rosca no cambian. | 45 |
+
+`--led-height` es la excepción: está en coordenadas del modelo y el punto de luz queda a **ese valor menos 10 mm** de la pared (95,5 → 85,5).
+
+Si la base tapa zonas que la silueta quiere iluminadas (más de 0,5 cm²), el programa recomienda un `--led-height`, `--wall-height` y `--tower-height` que las liberan. No los aplica solo: hay que volver a generar (en la app, botón «Aplicar alturas recomendadas»). Lo que libera la zona es subir el punto de luz; las paredes y la torre acompañan.
+
+```
+python -m shadowlamp generate silueta.png --height-cm 77 --thickness 3 --base-height 27.7
+```
+
+El programa no modela la caja de la electrónica: solo deja libre de recortes su altura.
+
 ## Calidad de la geometría
 
 - **Uniones y aristas.** Cada pared se recorta con una caja exacta (booleana), así las caras son planos y las esquinas

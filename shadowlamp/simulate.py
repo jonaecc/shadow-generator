@@ -15,6 +15,16 @@ def combine(meshes):
     return trimesh.util.concatenate(items)
 
 
+def to_model_coords(mesh):
+    """Lleva unas paredes a las coordenadas del cálculo (pared en z = WALL_PLANE_Z). Los STL que exporta el programa
+    apoyan en z = 0; los del modelo original, en z = 10. Devuelve (malla, True si hubo que subirla)."""
+    if mesh.bounds[0][2] >= WALL_PLANE_Z / 2:
+        return mesh, False
+    mesh = mesh.copy()
+    mesh.apply_translation([0.0, 0.0, WALL_PLANE_Z])
+    return mesh, True
+
+
 def box_shadow_mask(X, Y, L, footprint=None):
     """Huella de la lámpara proyectada sobre el plano z = 0 desde el LED: la lámpara apoya en z = WALL_PLANE_Z,
     así que su sombra cubre la huella ampliada por L / (L - WALL_PLANE_Z). Sin esto, la simulación deja pasar

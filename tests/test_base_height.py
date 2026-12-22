@@ -84,11 +84,11 @@ def test_lost_light_and_recommendation():
     P = PL.plan(m, L, mm_per_px_wall=S_WALL, focal=(C, C), base_height=HB)
     assert P["lost_cm2"] > 1.0
     r = P["recommend"]
-    assert r["ok"] and r["emitter"] > EMITTER and r["led_height"] == r["emitter"] + G.Z_BASE
+    assert r["ok"] and r["emitter"] > EMITTER
     assert r["tower_height"] == pytest.approx(POST_TOP + r["emitter"] - EMITTER)
     text = " ".join(t for _, t in PL.warnings(P))
     assert "--led-height" in text and "--wall-height" in text and "--tower-height" in text
-    Q = PL.plan(m, r["led_height"], mm_per_px_wall=S_WALL, focal=(C, C), base_height=HB,
+    Q = PL.plan(m, G.model_z(r["emitter"]), mm_per_px_wall=S_WALL, focal=(C, C), base_height=HB,
                 wall_height=r["wall_height"], tower_height=r["tower_height"])
     assert Q["lost_cm2"] <= PL.LOST_TOL_CM2 and Q["recommend"] is None and Q["over"] == 0
     lower = PL.lost_light_cm2(m, r["emitter"] - 0.5, S_WALL, C, C, HB)

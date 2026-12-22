@@ -42,7 +42,7 @@ def lost_light_cm2(mask, emitter, s_wall, fx, fy, base_height, shape="box", radi
 def recommend(mask, L, s_wall, fx, fy, base_height, tower_height, shape="box", radius=None,
               thickness=G.DEFAULT_THICKNESS):
     """LED, paredes y torre necesarios para que la base no tape nada de la silueta. None si ya no tapa.
-    Alturas en mm desde la pared, salvo `led_height`, que es el valor para --led-height."""
+    Alturas en mm desde la pared."""
     emitter = L - G.Z_BASE
 
     def lost(e):
@@ -57,12 +57,12 @@ def recommend(mask, L, s_wall, fx, fy, base_height, tower_height, shape="box", r
         mid = (lo + hi) // 2
         lo, hi = (lo, mid) if lost(mid / 2) <= LOST_TOL_CM2 else (mid, hi)
     new = hi / 2
-    L2 = new + G.Z_BASE
+    L2 = G.model_z(new)
     h, _ = required_heights(mask, L2, G.to_floor_scale(s_wall, L2), fx, fy, radius=radius)
     ok = np.isfinite(h)
     need = float(h[ok].max()) - G.Z_BASE if ok.any() else 0.0
     wall = max(np.ceil((need + 0.3) * 2) / 2, G.Z_MAX - G.Z_BASE, np.ceil(base_height * 2) / 2)
-    return dict(ok=True, emitter=new, led_height=L2, wall_height=float(min(wall, new - LED_MARGIN)),
+    return dict(ok=True, emitter=new, wall_height=float(min(wall, new - LED_MARGIN)),
                 tower_height=float(min(tower_height + (new - emitter), MAX_TOWER)))
 
 
@@ -77,7 +77,7 @@ def plan(mask, L, height_cm=None, width_cm=None, mm_per_px_wall=None, focal=None
     `focal` en píxeles de `mask` (None = automático). Lanza ValueError si falta algo.
     shape: "box" (4 láminas) o "circle" (anillo de radio interior `radius` mm). thickness: espesor de pared en mm.
     base_height, tower_height y wall_height van en mm desde la pared; `L` y `max_height` en coordenadas del modelo
-    (10 mm más). wall_height y max_height son dos formas de fijar el mismo tope: usá una sola."""
+    (ver geometry.model_z). wall_height y max_height son dos formas de fijar el mismo tope: usá una sola."""
     shape, radius, thickness = G.resolve_lamp(shape, radius, thickness)
     base_height = float(base_height or 0.0)
     tower_height = POST_TOP if tower_height is None else float(tower_height)
@@ -142,7 +142,7 @@ def warnings(P):
     if rec and rec["ok"]:
         w.append(("warn", f"La base de {P['base_height']:g} mm tapa {P['lost_cm2']:.1f} cm² que la silueta quiere iluminados. "
                           f"Para liberarlos volvé a generar con el LED emitiendo a {rec['emitter']:g} mm de la pared "
-                          f"(--led-height {rec['led_height']:g}), paredes de {rec['wall_height']:g} mm "
+                          f"(--led-height {rec['emitter']:g}), paredes de {rec['wall_height']:g} mm "
                           f"(--wall-height {rec['wall_height']:g}) y torre de {rec['tower_height']:g} mm "
                           f"(--tower-height {rec['tower_height']:g}). Lo que manda es la altura del punto de luz: "
                           "agrandar solo la torre o las paredes no alcanza."))

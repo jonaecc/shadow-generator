@@ -1,5 +1,9 @@
 # Método y registro de validación
 
+> **Coordenadas de este documento.** Aquí `L` y las `z` están en coordenadas del modelo, con la pared en
+> `z = 10`. La altura del punto de luz desde la pared es `L − 10`: el `L = 95,5` de abajo son **85,5 mm**.
+> La línea de comandos y la aplicación piden y muestran solo la altura desde la pared.
+
 ## 1. Modelo físico
 
 Fuente puntual en `(0, 0, L)` sobre el eje; la pared de la habitación es el plano `z = 0` para el cálculo.

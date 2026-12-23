@@ -1,8 +1,9 @@
-"""Línea de comandos: shadowlamp {generate, simulate, template, calibrate}."""
+"""Línea de comandos: shadowlamp {generate, classify, simulate, template, calibrate}."""
 import argparse
 import sys
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from . import geometry as G
@@ -13,7 +14,49 @@ def _parse_xy(txt):
     return float(x), float(y)
 
 
+def _print_check(res):
+    print(f"categoría: {res['label']}")
+    for r in res["reasons"]:
+        print(f"  - {r}")
+
+
+def _drawer(a):
+    from . import drawer
+    if a.drawer:                                     # --drawer STL ya implica la base con cajón
+        return drawer.load(a.drawer)
+    return drawer.load() if a.base_type == "cajon" else None
+
+
+def cmd_classify(a):
+    from . import classify as C
+    from .generate import load_mask
+    from . import pipeline as PL
+
+    for path in a.images:
+        print(f"\n== {path}")
+        try:
+            mask = load_mask(path, invert=a.invert)
+            P, res = C.evaluate(mask, G.model_z(a.led_height), height_cm=a.height_cm, shape=a.shape, radius=a.radius,
+                                thickness=a.thickness, base_height=a.base_height, wall_height=a.wall_height,
+                                drawer=_drawer(a))
+        except (ValueError, FileNotFoundError) as e:
+            print(f"error: {e}")
+            continue
+        _print_check(res)
+        print(f"  LED en el píxel ({P['fx']:.0f}, {P['fy']:.0f})")
+        if P["recommend"]:                                     # la base tapa luz: qué alturas la liberan
+            print("  " + next(t for _, t in PL.warnings(P) if t.startswith(("La base de", "El cajón tapa"))))
+        if a.out:
+            out = Path(a.out)
+            out.mkdir(parents=True, exist_ok=True)
+            stem = Path(path).stem
+            cv2.imwrite(str(out / f"{stem}_cambios.png"), C.comparison_image(mask, res))
+            if res["modified"]:
+                cv2.imwrite(str(out / f"{stem}_modificada.png"), (res["mask"] == 0).astype(np.uint8) * 255)
+
+
 def cmd_generate(a):
+    from . import classify as C
     from .generate import load_mask
     from . import pipeline as PL
     from .transform import transform, map_point
@@ -23,26 +66,50 @@ def cmd_generate(a):
         sys.exit("la imagen no tiene silueta (probá --invert si es blanca sobre negro)")
     mask, M = transform(mask, a.rotate, a.flip)
     focal = map_point(M, _parse_xy(a.focal)) if a.focal else None     # --focal va en píxeles de la imagen original
+    kw = dict(height_cm=a.height_cm, width_cm=a.width_cm, mm_per_px_wall=a.mm_per_px_wall,
+              shape=a.shape, radius=a.radius, thickness=a.thickness, base_height=a.base_height,
+              tower_height=a.tower_height, wall_height=a.wall_height)
+    check = None
     try:
-        P = PL.plan(mask, G.model_z(a.led_height), height_cm=a.height_cm, width_cm=a.width_cm,
-                    mm_per_px_wall=a.mm_per_px_wall, focal=focal,
-                    shape=a.shape, radius=a.radius, thickness=a.thickness, base_height=a.base_height,
-                    tower_height=a.tower_height, wall_height=a.wall_height)
-    except ValueError as e:
+        kw["drawer"] = _drawer(a)
+        L = G.model_z(a.led_height)
+        if a.no_check:
+            P = PL.plan(mask, L, focal=focal, **kw)
+        else:
+            P, check = C.evaluate(mask, L, focal=focal, **kw)
+    except (ValueError, FileNotFoundError) as e:
         sys.exit(str(e))
+    if check:
+        _print_check(check)
+        if check["category"] == "no_apta" and not a.force:
+            out = Path(a.out)
+            out.mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(out / "cambios.png"), C.comparison_image(mask, check))
+            sys.exit(f"No se generó ningún STL (en {out / 'cambios.png'} está en rojo lo que quedaría en el aire). "
+                     "Usá --force para generarlo igual.")
+        if check["modified"]:
+            out = Path(a.out)
+            out.mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(out / "silueta_modificada.png"), (check["mask"] == 0).astype(np.uint8) * 255)
+            cv2.imwrite(str(out / "cambios.png"), C.comparison_image(mask, check))
+            print(f"AVISO: se usa una imagen MODIFICADA: {out / 'silueta_modificada.png'} "
+                  f"(cambios marcados en {out / 'cambios.png'}: verde = agregado, magenta = borrado)")
+            mask = check["mask"]
     if P["shape"] == "circle":
         print(f"lámpara circular: radio interior {P['radius']:g} mm, espesor de pared {P['thickness']:g} mm")
     else:
         print(f"caja de 4 paredes: espesor de pared {P['thickness']:g} mm")
-    print(f"LED emitiendo a {P['emitter']:g} mm de la pared | base {P['base_height']:g} mm"
-          + ("" if a.no_base else f" | torre {P['tower_height']:g} mm: el soporte y el LED aportan "
+    print(f"LED emitiendo a {P['emitter']:g} mm de la pared | "
+          + (f"cajón {P['drawer'].top:g} mm (paredes macizas hasta {P['base_height']:.1f})" if P["drawer"]
+             else f"base {P['base_height']:g} mm")
+          + ("" if a.no_base and not P["drawer"] else f" | torre {P['tower_height']:g} mm: el soporte y el LED aportan "
                                   f"{P['emitter'] - P['tower_height']:g} mm"))
     print(f"punto focal en píxel ({P['fx']:.0f}, {P['fy']:.0f}) | "
           f"{100*P['score']:.0f} % de la silueta visible desde el LED")
     print(f"figura: {P['w_cm']:.1f} x {P['h_cm']:.1f} cm sobre la pared | {P['s_wall']:.3f} mm/px")
     print(f"altura de pared requerida: {P['need'] - 10:.1f} mm sobre la pared (tope {P['zmax'] - 10:g} mm) | "
           f"{100*P['over']:.2f} % de la silueta excede el tope")
-    for kind, msg in PL.warnings(P):
+    for kind, msg in (w for w in PL.warnings(P) if not (check and w[1].startswith("Hasta el"))):
         print(("AVISO: " if kind != "info" else "nota: ") + msg)
     PL.build(mask, P, a.out, resolution=a.resolution, faces=None if a.no_decimate else a.faces,
              box=not a.no_box, keep_floating=a.keep_floating, preview=a.preview, base=not a.no_base)
@@ -100,6 +167,10 @@ def main(argv=None):
                    help="altura (mm desde la pared) de la base o caja que va dentro de las paredes; hasta ahí quedan macizas")
     g.add_argument("--tower-height", type=float, default=None,
                    help="altura (mm desde la pared) de la torre porta LED de Base.STL (por defecto 45)")
+    g.add_argument("--base-type", choices=("placa", "cajon"), default="placa",
+                   help="placa = placa de 1 mm con poste (por defecto); cajon = cajón para pilas y electrónica. "
+                        "En los dos casos se genera además un STL con las paredes ya unidas")
+    g.add_argument("--drawer", metavar="STL", help="usar otro cajón de 120 x 150 en lugar del incluido")
     g.add_argument("--focal", help="píxel del LED en la imagen, 'x,y' (por defecto se busca solo)")
     g.add_argument("--height-cm", type=float, help="alto de la figura sobre la pared real")
     g.add_argument("--width-cm", type=float, help="ancho de la figura sobre la pared real")
@@ -126,6 +197,24 @@ def main(argv=None):
     g.add_argument("--no-decimate", action="store_true")
     g.add_argument("--preview", action="store_true", help="simular la sombra de lo generado")
     g.set_defaults(fn=cmd_generate)
+
+    g.add_argument("--force", action="store_true", help="generar aunque la silueta sea 'no apta'")
+    g.add_argument("--no-check", action="store_true", help="no clasificar ni reparar la silueta (comportamiento anterior)")
+
+    k = sp.add_parser("classify", help="decir qué siluetas se pueden imprimir (sin generar STL)")
+    k.add_argument("images", nargs="+")
+    k.add_argument("--led-height", type=float, default=G.DEFAULT_LED_HEIGHT, help="mm desde la pared")
+    k.add_argument("--base-height", type=float, default=0.0, help="mm desde la pared")
+    k.add_argument("--wall-height", type=float, default=None, help="mm desde la pared")
+    k.add_argument("--thickness", type=float, default=None)
+    k.add_argument("--radius", type=float, default=None)
+    k.add_argument("--base-type", choices=("placa", "cajon"), default="placa")
+    k.add_argument("--drawer", metavar="STL", help="usar otro cajón de 120 x 150 en lugar del incluido")
+    k.add_argument("--height-cm", type=float, default=77.2)
+    k.add_argument("--shape", choices=("box", "circle"), default="box")
+    k.add_argument("--invert", action="store_true")
+    k.add_argument("--out", help="carpeta donde guardar las imágenes de cambios")
+    k.set_defaults(fn=cmd_classify)
 
     s = sp.add_parser("simulate", help="simular la sombra de paredes STL")
     s.add_argument("walls", nargs="+", help="archivos STL o carpetas")

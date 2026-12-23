@@ -30,7 +30,7 @@ main{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;padding:16p
 .card h2{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
 label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-input[type=number]{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit}
+input[type=number],select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit}
 input[type=range]{width:100%;accent-color:var(--accent)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg input{display:none}
@@ -45,6 +45,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .drop.over{border-color:var(--accent);color:var(--ink)}
 .drop strong{color:var(--ink)}
 .check{display:flex;gap:8px;align-items:center;margin:10px 0 0;font-size:14px;color:var(--ink)}
+.check[hidden]{display:none}
 .stage{background:var(--stage);border:1px solid var(--line);border-radius:10px;display:flex;justify-content:center;align-items:center;min-height:320px;position:relative;overflow:hidden}
 .stage img{max-width:100%;height:auto;max-height:78vh;cursor:crosshair;display:block}
 .stage .empty{color:#8a8f98;padding:60px 20px;text-align:center}
@@ -106,14 +107,23 @@ a.btn{display:inline-block;text-decoration:none;border:1px solid var(--accent);c
     <label for="led">Altura del punto de luz (mm desde la pared)</label>
     <input type="number" id="led" value="85.5" min="30" max="290" step="0.5">
     <div class="small" style="margin-top:6px">Es la altura del <em>punto luminoso</em>, no la del tubo. Cambia mucho la forma. <b id="emitter"></b></div>
+    <label for="basetype">Tipo de base</label>
+    <select id="basetype">
+      <option value="placa" selected>Placa con poste (1 mm)</option>
+      <option value="cajon">Cajón para pilas y electrónica</option>
+    </select>
+    <div id="baserow">
     <label for="baseh">Altura de la base o caja (mm desde la pared)</label>
     <input type="number" id="baseh" value="0" min="0" max="250" step="0.5">
     <div class="small" style="margin-top:6px">Hasta esa altura las paredes quedan macizas; la silueta solo se recorta por encima.</div>
+    </div>
     <label for="wallh">Tope de altura de las paredes (mm desde la pared)</label>
     <input type="number" id="wallh" placeholder="automático" min="20" max="290" step="0.5">
+    <div id="towerrow">
     <label for="towerh">Altura de la torre porta LED (mm desde la pared)</label>
     <input type="number" id="towerh" value="45" min="14" max="280" step="0.5">
     <div class="small" style="margin-top:6px">La torre sostiene el LED; el punto de luz tiene que quedar a la altura indicada arriba.</div>
+    </div>
     <label>Forma de la lámpara</label>
     <span class="seg"><input type="radio" name="shape" id="shape-box" value="box" checked><label for="shape-box">Caja (4 paredes)</label><input type="radio" name="shape" id="shape-circle" value="circle"><label for="shape-circle">Circular</label></span>
     <div id="radiusrow" hidden>
@@ -160,7 +170,9 @@ a.btn{display:inline-block;text-decoration:none;border:1px solid var(--accent);c
     <h2>4 · Generar</h2>
     <div class="seg" style="width:100%"><input type="radio" name="q" id="q-fast" value="fast" checked><label for="q-fast" style="flex:1;text-align:center">Rápida (~10 s)</label><input type="radio" name="q" id="q-final" value="final"><label for="q-final" style="flex:1;text-align:center">Final (~2 min)</label></div>
     <label class="check"><input type="checkbox" id="sim" checked> Simular la sombra al terminar</label>
-    <label class="check"><input type="checkbox" id="base" checked> Incluir la base (placa + poste roscado del LED)</label>
+    <label class="check" id="baselabel"><input type="checkbox" id="base" checked> Incluir la base (placa + poste roscado del LED)</label>
+    <label class="check"><input type="checkbox" id="repair" checked> Reparar si hace falta (modifica la imagen)</label>
+    <label class="check"><input type="checkbox" id="force"> Generar igual aunque no sea apta</label>
     <label class="check"><input type="checkbox" id="keepfl"> Dejar las piezas flotantes dentro de la caja</label>
     <div style="margin-top:12px"><button class="primary" id="gen" disabled>Generar STL</button></div>
     <div class="small" style="margin-top:8px">Usá «Rápida» para probar y «Final» para imprimir.</div>
@@ -177,12 +189,15 @@ a.btn{display:inline-block;text-decoration:none;border:1px solid var(--accent);c
     </div>
     <div class="legend">
       <span><i style="background:#3e4652"></i>sombra</span>
-      <span><i style="background:#f58c28"></i>detrás de huecos (posible pieza suelta)</span>
+      <span><i style="background:#f58c28"></i>quedaría en el aire</span>
+      <span><i style="background:#28be3c"></i>puente agregado</span>
+      <span><i style="background:#dc28c8"></i>borrado</span>
       <span><i style="background:#e13c3c"></i>pared demasiado alta</span>
       <span><i style="background:#fff;border:3px solid #f0be00;border-radius:50%"></i>LED</span>
       <span><i style="border:2px solid #963caa;background:transparent"></i>siempre en sombra por la base</span>
       <span><i style="border:2px solid #1e78c8;background:transparent"></i><b id="fplabel" style="font-weight:400">lámpara (12 × 15 cm)</b></span>
     </div>
+    <div class="chips" id="verdict"></div>
     <div class="stats" id="stats" style="margin-top:14px"></div>
     <div class="bars" id="bars"></div>
     <div class="chips" id="chips"></div>
@@ -230,6 +245,7 @@ function params(extra = {}) {
     invert: $('invert').checked, angle: +$('anglen').value || 0, flip: $('flip').checked,
     dim: document.querySelector('input[name=dim]:checked').value, size_cm: +$('size').value, led: +$('led').value,
     wall_height: $('wallh').value === '' ? null : +$('wallh').value, focal: focal,
+    base_type: $('basetype').value,
     base_height: $('baseh').value === '' ? 0 : +$('baseh').value,
     tower_height: $('towerh').value === '' ? null : +$('towerh').value,
     shape: document.querySelector('input[name=shape]:checked').value,
@@ -269,7 +285,7 @@ async function refresh(click, nudge) {
   try {
     const extra = {};
     if (click) extra.click = click;
-    if (nudge) extra.nudge = nudge;
+    if (nudge) { extra.nudge = nudge; if (!focal && last) extra.focal = last.focal; }
     const j = await api('/api/preview', params(extra));
     if (my === seq) {
       last = j;
@@ -285,11 +301,14 @@ async function refresh(click, nudge) {
     if (pending) { const q = pending; pending = null; refresh(q.click, q.nudge); }
   }
 }
+const VERDICT = {directa: 'ok', reparable: 'warn', no_apta: 'err'};
+const verdictChip = c => `<div class="chip ${VERDICT[c.category]}"><b>${c.label}</b><br>${c.reasons.join(' ')}</div>`;
 function stats(j) {
+  $('verdict').innerHTML = verdictChip(j.check);
   $('stats').innerHTML = [
     [`${fmt(j.w_cm)} × ${fmt(j.h_cm)} cm`, 'tamaño de la sombra (ancho × alto)'],
     [`${fmt(j.need)} mm`, `pared más alta necesaria (tope ${fmt(j.zmax)} mm)`],
-    [`${fmt(100 * j.score, 0)} %`, 'de la silueta visible desde el LED'],
+    [`${fmt(100 * j.check.loose_frac, 1)} %`, 'de la sombra original sin apoyo'],
     [`${fmt(j.reach_cm, 0)} cm`, 'alcance máximo desde el LED'],
   ].map(([b, s]) => `<div class="stat"><b>${b}</b><span>${s}</span></div>`).join('');
   const names = {superior: 'Superior', inferior: 'Inferior', izquierda: 'Izquierda', derecha: 'Derecha', circular: 'Anillo'};
@@ -300,7 +319,7 @@ function stats(j) {
     return `<div class="bar"><span>${names[k]}</span><div class="t"><div class="${over ? 'over' : ''}" style="width:${pct}%"></div></div><span>${fmt(v)} mm</span></div>`;
   }).join('');
   const w = j.warnings.map(x => `<div class="chip ${x.kind}">${x.text}</div>`);
-  if (!w.length) w.push('<div class="chip ok">Todo en orden: la figura entra en la lámpara y el LED la ve entera.</div>');
+  if (!w.length) w.push('<div class="chip ok">Sin avisos de tamaño ni de alturas.</div>');
   $('chips').innerHTML = w.join('');
   $('apply').hidden = !(j.recommend && j.recommend.ok);
   $('emitter').textContent = `El punto de luz está a ${fmt(j.emitter)} mm de la pared; la torre llega a ${fmt(j.tower_height)} mm.`;
@@ -339,6 +358,19 @@ document.querySelectorAll('input[name=shape]').forEach(r => r.onchange = () => {
   $('radiusrow').hidden = document.querySelector('input[name=shape]:checked').value !== 'circle'; schedule(0);
 });
 document.querySelectorAll('input[name=foc]').forEach(r => r.onchange = () => { if (r.value === 'auto' && r.checked) { focal = null; schedule(0); } });
+function syncDrawer() {
+  const circle = document.querySelector('input[name=shape]:checked').value === 'circle';
+  $('basetype').options[1].disabled = circle;                 // el cajón es para la caja de 4 paredes
+  if (circle) $('basetype').value = 'placa';
+  const on = $('basetype').value === 'cajon';
+  ['baserow', 'towerrow', 'baselabel'].forEach(i => { $(i).hidden = on; });   // con cajón salen del propio cajón
+  if (on) $('base').checked = true;
+  if (on && +$('thick').value === 2) $('thick').value = 3;          // al ras del cajón
+  else if (!on && +$('thick').value === 3) $('thick').value = 2;
+}
+$('basetype').onchange = () => { syncDrawer(); schedule(0); };
+document.querySelectorAll('input[name=shape]').forEach(r => r.addEventListener('change', syncDrawer));
+syncDrawer();
 $('apply').onclick = () => {
   const r = last && last.recommend;
   if (!r || !r.ok) return;
@@ -386,7 +418,7 @@ $('gen').onclick = async () => {
   $('jobprog').value = 0;
   try {
     await api('/api/generate', params({quality: document.querySelector('input[name=q]:checked').value,
-      simulate: $('sim').checked, keep_floating: $('keepfl').checked, base: $('base').checked}));
+      simulate: $('sim').checked, repair: $('repair').checked, force: $('force').checked, keep_floating: $('keepfl').checked, base: $('base').checked}));
     $('jobcard').scrollIntoView({behavior: 'smooth', block: 'nearest'});
     pollJob();
   } catch (e) { $('joblog').textContent = '⚠ ' + e.message; $('gen').disabled = false; }
@@ -401,8 +433,11 @@ async function pollJob() {
   $('jobout').hidden = false;
   $('outpath').textContent = j.out;
   const chips = [];
+  chips.push(verdictChip(j.check));
+  if (j.check.modified) chips.push('<div class="chip warn"><b>La imagen que cargaste se modificó</b> para generar este STL (ver cambios.png y silueta_modificada.png).</div>');
   if (j.ungrounded) chips.push('<div class="chip err">Ninguna pieza apoya en la base: el LED quedó fuera de la figura. Movelo hacia el cuerpo y generá de nuevo.</div>');
   chips.push(`<div class="chip ok">${j.params && j.params.shape === 'circle' ? 'Lámpara circular lista' : 'Caja ensamblada lista'}: ${j.box ? j.box.bodies + ' cuerpo, ' + (j.box.watertight ? 'malla cerrada' : 'malla ABIERTA') + ', ' + fmt(j.box.volume_cm3) + ' cm³' : 'sin ensamblar'}.</div>`);
+  if (j.complete) chips.push(`<div class="chip ${j.complete.bodies === 1 && j.complete.watertight ? 'ok' : 'warn'}"><b>${j.complete.file}</b> (paredes + cajón): ${j.complete.bodies} cuerpo, ${j.complete.watertight ? 'malla cerrada' : 'malla ABIERTA'}.</div>`);
   if (j.base) chips.push(`<div class="chip ${j.base.with_base_bodies === 1 && j.base.with_base_watertight ? 'ok' : 'warn'}">Con base: ${j.base.with_base_bodies} cuerpo, ${j.base.with_base_watertight ? 'malla cerrada' : 'malla ABIERTA'}.${j.base.cable_slot ? '' : ' Sin agujero de cable (radio muy chico).'}</div>`);
   if (j.iou != null) chips.push(`<div class="chip ${j.iou > .97 ? 'ok' : 'warn'}">La sombra simulada coincide ${fmt(100 * j.iou)} % con la silueta.</div>`);
   if (j.empty && j.empty.length) chips.push(`<div class="chip info">Sin material (no hay silueta en su sector): pared ${j.empty.join(', ')}. No se generó.</div>`);
@@ -410,7 +445,7 @@ async function pollJob() {
   if (j.floating) chips.push(`<div class="chip warn">${j.floating} pieza(s) flotante(s) quedaron en la carpeta «Opcional»: no se pueden imprimir en el aire.</div>`);
   (j.warnings || []).filter(w => w.kind === 'err').forEach(w => chips.push(`<div class="chip err">${w.text}</div>`));
   $('jobchips').innerHTML = chips.join('');
-  const imgs = ['simulacion.png'].concat((j.files || []).filter(f => f.endsWith(' vista.png'))).filter(f => (j.files || []).includes(f));
+  const imgs = ['cambios.png', 'simulacion.png'].concat((j.files || []).filter(f => f.endsWith(' vista.png'))).filter(f => (j.files || []).includes(f));
   $('jobimgs').innerHTML = imgs.map(f => `<img alt="${f}" src="/api/file?inline=1&path=${encodeURIComponent(f)}&t=${Date.now()}">`).join('');
 }
 $('openf').onclick = () => api('/api/open').catch(e => alert(e.message));

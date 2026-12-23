@@ -16,12 +16,15 @@ import webbrowser
 import zipfile
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import cv2
 import numpy as np
 
+from .. import classify as C
+from .. import drawer as D
 from .. import geometry as G
 from .. import pipeline as PL
 from ..base import MAX_TOWER, MIN_TOWER, POST_TOP
@@ -41,6 +44,7 @@ class State:
         self.name = "silueta"
         self.masks = {}         # invert -> máscara
         self.focal_cache = {}   # (invert, angle, flip) -> (fx, fy, score)  en coords transformadas
+        self.check_cache = {}   # parámetros -> (P, clasificación)
         self.job = None
         self.scan = None
 
@@ -95,13 +99,28 @@ def read_params(d):
         base_height=_num(d, "base_height", 0.0, 0, 250), tower_height=_num(d, "tower_height", POST_TOP, MIN_TOWER, MAX_TOWER),
         focal=d.get("focal"), click=d.get("click"), nudge=d.get("nudge"),
         shape=d.get("shape", "box"), radius=_num(d, "radius", None, G.MIN_RADIUS, G.MAX_RADIUS),
-        thickness=_num(d, "thickness", None, G.MIN_THICKNESS, G.MAX_THICKNESS),
+        thickness=_num(d, "thickness", None, G.MIN_THICKNESS, G.MAX_THICKNESS), drawer=d.get("base_type") == "cajon",
     )
+    if p["drawer"]:                                  # la base y la torre salen del cajón
+        p["base_height"], p["tower_height"] = 0.0, None
     if p["shape"] not in G.SHAPES:
         raise ValueError("forma desconocida")
     if p["focal"] is not None:
         p["focal"] = [float(p["focal"][0]), float(p["focal"][1])]
     return p
+
+
+@lru_cache(maxsize=1)
+def bundled_drawer():
+    return D.load()
+
+
+def lamp_kw(p):
+    """Parámetros de la lámpara que comparten la vista previa, la clasificación y la generación."""
+    kw = {k: p[k] for k in ("shape", "radius", "thickness", "base_height", "tower_height", "wall_height")}
+    if p["drawer"]:
+        kw["drawer"] = bundled_drawer()
+    return kw
 
 
 def prepare(p, want_focal=True, mask=None, fast=False):
@@ -139,9 +158,7 @@ def prepare(p, want_focal=True, mask=None, fast=False):
         p["focal"] = list(unmap_point(M, focal_t))
         manual = True
     kw = dict(height_cm=p["size_cm"] if p["dim"] == "alto" else None,
-              width_cm=p["size_cm"] if p["dim"] == "ancho" else None,
-              shape=p["shape"], radius=p["radius"], thickness=p["thickness"], base_height=p["base_height"],
-              tower_height=p["tower_height"], wall_height=p["wall_height"])
+              width_cm=p["size_cm"] if p["dim"] == "ancho" else None, **lamp_kw(p))
     if not manual:
         key = (p["invert"], round(p["angle"], 3), p["flip"], bool(fast))
         with S.lock:
@@ -155,6 +172,25 @@ def prepare(p, want_focal=True, mask=None, fast=False):
     return mask_t, M, P, unmap_point(M, (P["fx"], P["fy"])), manual
 
 
+def check(p, mask_t, P, manual):
+    """Clasifica la silueta. Con el LED automático puede moverlo a una posición con mejor apoyo.
+    Devuelve (P, clasificación); P describe la silueta que hay que generar (clasificación["mask"])."""
+    focal = (P["fx"], P["fy"]) if manual else None
+    key = (p["invert"], p["angle"], p["flip"], p["dim"], p["size_cm"], p["led"], p["wall_height"],
+           p["base_height"], p["tower_height"], p["shape"], p["radius"], p["thickness"], p["drawer"], focal)
+    with S.lock:
+        hit = S.check_cache.get(key)
+    if hit is None:
+        hit = C.evaluate(mask_t, G.model_z(p["led"]), focal=focal,
+                         height_cm=p["size_cm"] if p["dim"] == "alto" else None,
+                         width_cm=p["size_cm"] if p["dim"] == "ancho" else None, **lamp_kw(p))
+        with S.lock:
+            if len(S.check_cache) > 40:
+                S.check_cache.clear()
+            S.check_cache[key] = hit
+    return hit
+
+
 # ------------------------------------------------------------------------- acciones
 def api_load(body, q):
     name = Path(q.get("name", ["silueta.png"])[0]).stem or "silueta"
@@ -165,24 +201,30 @@ def api_load(body, q):
         S.raw, S.name = body, re.sub(r"[^\w\-. ]", "_", name)[:60]
         S.masks.clear()
         S.focal_cache.clear()
+        S.check_cache.clear()
     m = get_mask(False)
     ys, xs = np.nonzero(m)
     return dict(ok=True, name=S.name, w=int(m.shape[1]), h=int(m.shape[0]), bw=int(xs.max() - xs.min() + 1),
                 bh=int(ys.max() - ys.min() + 1), fill=float(m.mean()))
 
 
+def check_summary(chk):
+    return {k: chk[k] for k in ("category", "label", "reasons", "modified", "led_moved", "loose_frac")}
+
+
 def api_preview(d):
     p = read_params(d)
     mask_t, M, P, focal_orig, manual = prepare(p)
-    png, view = PV.render(mask_t, P)
+    P, chk = check(p, mask_t, P, manual)
+    focal_orig = unmap_point(M, (P["fx"], P["fy"]))
+    png, view = PV.render(chk["mask"], P, chk)
     wh = PV.wall_heights(P)
-    warns = [dict(kind=k, text=t) for k, t in PL.warnings(P)]
+    warns = [dict(kind=k, text=t) for k, t in PL.warnings(P) if not t.startswith("Hasta el")]
     for n_, v_ in wh.items():
         if v_ <= 0.0 and p["base_height"] <= 0:
             warns.append(dict(kind="info", text="La lámpara no proyecta nada: no hay silueta fuera de su huella." if n_ == "circular"
                               else f"La pared {n_} no proyecta nada (no hay silueta en su sector): saldrá sin esa pared."))
     if manual and not mask_t[int(round(P["fy"])), int(round(P["fx"]))]:
-        warns = [w for w in warns if not w["text"].startswith("Hasta el")]
         warns.insert(0, dict(kind="warn", text="El LED quedó fuera de la silueta: probá moverlo hacia adentro del cuerpo."))
     return dict(
         image="data:image/png;base64," + base64.b64encode(png).decode(),
@@ -191,6 +233,7 @@ def api_preview(d):
         over=P["over"], score=P["score"], hidden=view["hidden"], warnings=warns,
         walls={n: max(v - G.Z_BASE, 0.0) for n, v in wh.items()},
         emitter=P["emitter"], base_height=P["base_height"], tower_height=P["tower_height"], recommend=P["recommend"],
+        check=check_summary(chk),
         shape=P["shape"], radius=P["radius"], thickness=P["thickness"], footprint=list(P["footprint"]),
         led=p["led"], led_cm=[float((P["fx"] - P["xs"].min()) * P["s_wall"] / 10), float((P["fy"] - P["ys"].min()) * P["s_wall"] / 10)],
         reach_cm=float(G.to_wall_scale(np.nanmax(P["rho"]), P["L"]) / 10) if len(P["rho"]) else 0,
@@ -246,19 +289,39 @@ def api_generate(d):
     p = read_params(d)
     quality = d.get("quality", "fast")
     mask_t, M, P, focal_orig, manual = prepare(p)
+    P, chk = check(p, mask_t, P, manual)
+    focal_orig = unmap_point(M, (P["fx"], P["fy"]))
+    modified = chk["modified"] and bool(d.get("repair", True))
+    if chk["category"] == "no_apta" and not d.get("force"):
+        raise ValueError("Imagen no apta, no se generó el STL. " + " ".join(chk["reasons"])
+                         + " Marcá «Generar igual» si querés el STL de todos modos.")
+    target = mask_t
+    if modified:
+        target = chk["mask"]
+    elif chk["modified"]:                        # reparable, pero el usuario no quiere tocar la imagen
+        P = PL.plan(mask_t, G.model_z(p["led"]), focal=(P["fx"], P["fy"]), mm_per_px_wall=P["s_wall"], **lamp_kw(p))
     stem = S.name
     out = OUT_ROOT / f"{stem}_{datetime.now():%Y%m%d-%H%M%S}"
     job = dict(state="running", progress=0.0, log=[], out=str(out), files=[], iou=None, floating=0, box=None, error=None,
                params=dict(angle=p["angle"], flip=p["flip"], size_cm=p["size_cm"], dim=p["dim"], led=p["led"],
                            shape=P["shape"], radius=P["radius"], thickness=P["thickness"],
                            base_height=P["base_height"], tower_height=P["tower_height"]),
-               warnings=[dict(kind=k, text=t) for k, t in PL.warnings(P)])
+               warnings=[dict(kind=k, text=t) for k, t in PL.warnings(P)],
+               check=dict(check_summary(chk), modified=modified))
     with S.lock:
         S.job = job
 
     def work():
         try:
-            res = PL.build(mask_t, P, out, resolution=0.5 if quality == "fast" else 0.25,
+            extra = []
+            if modified or chk["category"] == "no_apta":
+                out.mkdir(parents=True, exist_ok=True)
+                cv2.imwrite(str(out / "cambios.png"), C.comparison_image(mask_t, chk))
+                extra.append("cambios.png")
+            if modified:
+                cv2.imwrite(str(out / "silueta_modificada.png"), (target == 0).astype(np.uint8) * 255)
+                extra.append("silueta_modificada.png")
+            res = PL.build(target, P, out, resolution=0.5 if quality == "fast" else 0.25,
                            faces=100000 if quality == "fast" else 150000, box=True, keep_floating=bool(d.get("keep_floating")),
                            preview=bool(d.get("simulate", True)), log=lambda m: job["log"].append(m),
                            progress=lambda f, m: job.__setitem__("progress", f), base=bool(d.get("base", True)))
@@ -266,10 +329,12 @@ def api_generate(d):
                 f"silueta: {stem}\nLED: emite a {P['emitter']:g} mm de la pared\n"
                 f"altura de la base: {P['base_height']:g} mm | torre porta LED: {P['tower_height']:g} mm\ntamaño de la sombra ({p['dim']}): {p['size_cm']} cm\n"
                 f"forma: {'circular, radio interior ' + format(P['radius'], 'g') + ' mm' if P['shape'] == 'circle' else 'caja de 4 paredes'}"
-                f" | espesor de pared: {P['thickness']:g} mm | base: {'sí' if d.get('base', True) else 'no'}\n"
+                f" | espesor de pared: {P['thickness']:g} mm | base: {'sí' if d.get('base', True) or p['drawer'] else 'no'}"
+                f" | tipo de base: {'cajón' if p['drawer'] else 'placa'}\n"
+                f"categoría: {chk['label']} | imagen modificada: {'sí' if modified else 'no'}\n"
                 f"giro: {p['angle']} grados | espejado: {p['flip']}\npunto focal (px de la imagen original): "
                 f"{focal_orig[0]:.1f}, {focal_orig[1]:.1f}\ntope de pared: {P['zmax'] - G.Z_BASE:g} mm desde la pared | calidad: {quality}\n", encoding="utf-8")
-            job.update(files=res["files"] + ["parametros.txt"], iou=res["iou"], floating=res["floating"], box=res["box"], base=res.get("base"), empty=res["empty"], ungrounded=res["ungrounded"])
+            job.update(files=res["files"] + extra + ["parametros.txt"], iou=res["iou"], floating=res["floating"], box=res["box"], base=res.get("base"), complete=res.get("complete"), empty=res["empty"], ungrounded=res["ungrounded"])
             job["state"] = "done"
         except Exception as e:                                      # noqa: BLE001
             job["state"], job["error"] = "error", str(e)

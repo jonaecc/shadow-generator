@@ -26,6 +26,27 @@ trazando rayos sobre las mallas generadas y exporta STL listos para imprimir.
 
 Más detalle, deducciones y lo aprendido durante la validación en [`docs/METODO.md`](docs/METODO.md).
 
+## Clasificación y reparación de siluetas
+
+Antes de generar, cada silueta se clasifica:
+
+| Categoría | Qué significa | Qué hace el programa |
+|---|---|---|
+| **Lista para generar** | sin piezas sueltas | genera el STL |
+| **Reparable** | pocas islas | agrega puentes, **avisa que la imagen se modificó** y guarda `silueta_modificada.png` y `cambios.png` |
+| **No apta** | gran parte del dibujo no tiene apoyo (p. ej. escudos) | no genera (`--force` para hacerlo igual) |
+
+La lámpara desenrollada (perímetro × altura) es una deformación continua de la imagen, así que las piezas en el aire se
+detectan en 2D sin generar mallas. Con el LED automático, si la posición habitual da problemas se busca otra mejor.
+Los límites están al principio de `shadowlamp/classify.py`. La categoría depende del tamaño de la sombra, la altura del
+LED, la altura de la base y la forma de la lámpara. Con `--base-height`, la franja maciza sirve de apoyo, y el LED
+automático busca además la posición en la que la base tape menos zonas claras.
+
+```bash
+shadowlamp classify siluetas/*.png --out revision     # solo clasificar
+shadowlamp generate leon.png --out salida --height-cm 60 [--force | --no-check]
+```
+
 ## Lámpara circular y espesor de pared
 
 Además de la caja de 4 paredes, se puede generar una **lámpara circular de una sola pieza**: un anillo centrado en el LED,
@@ -85,6 +106,27 @@ python -m shadowlamp generate silueta.png --height-cm 77 --thickness 3 --base-he
 ```
 
 El programa no modela la caja de la electrónica: solo deja libre de recortes su altura.
+
+### Elegir el tipo de base
+
+| Base | Línea de comandos | En la app | Todo en un solo STL |
+|---|---|---|---|
+| Placa de 1 mm con poste roscado (por defecto) | `--base-type placa` | «Placa con poste» | `Caja ensamblada con base.STL` |
+| Cajón para pilas y electrónica | `--base-type cajon` | «Cajón para pilas y electrónica» | `Caja ensamblada con cajon.STL` |
+
+```bash
+shadowlamp generate silueta.png --height-cm 77                                      # placa
+shadowlamp generate silueta.png --height-cm 77 --base-type cajon                    # cajón incluido
+shadowlamp generate silueta.png --height-cm 77 --drawer mi_cajon.stl                # otro cajón de 120 x 150
+```
+
+Con cajón las paredes son de 3 mm, arrancan sobre su cara superior (27 mm) y el poste (71 mm) es el del propio cajón;
+el STL del cajón no se modifica y no se genera `Base.STL`. Hoy el cajón incluido no trae rosca en el poste (es un
+agujero liso de 8,5 mm de diámetro y 6 mm de fondo) ni paso para subir el cable por el poste, y uno de sus extremos
+está cerrado por una tapa de solo 0,2 mm. La cara que apoya en la pared tiene una abertura de unos 9,6 x 16 mm.
+
+Para imprimir en una pieza con la espalda del cajón sobre la cama, el techo del cajón necesita soportes; se sacan por
+el extremo abierto.
 
 ## Calidad de la geometría
 

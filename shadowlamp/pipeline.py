@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import drawer as D
 from . import geometry as G
 from .base import MAX_TOWER, MIN_TOWER, POST_TOP
 from .generate import find_focal, required_heights, generate
@@ -72,12 +73,20 @@ def prepare(mask, angle=0.0, flip=False):
 
 
 def plan(mask, L, height_cm=None, width_cm=None, mm_per_px_wall=None, focal=None, max_height=None, grid=15,
-         shape="box", radius=None, thickness=None, base_height=0.0, tower_height=None, wall_height=None):
+         shape="box", radius=None, thickness=None, base_height=0.0, tower_height=None, wall_height=None, drawer=None):
     """Calcula tamaño, punto focal y verificaciones de viabilidad SIN generar mallas (rápido).
     `focal` en píxeles de `mask` (None = automático). Lanza ValueError si falta algo.
     shape: "box" (4 láminas) o "circle" (anillo de radio interior `radius` mm). thickness: espesor de pared en mm.
     base_height, tower_height y wall_height van en mm desde la pared; `L` y `max_height` en coordenadas del modelo
-    (ver geometry.model_z). wall_height y max_height son dos formas de fijar el mismo tope: usá una sola."""
+    (ver geometry.model_z). wall_height y max_height son dos formas de fijar el mismo tope: usá una sola.
+    drawer: cajón existente (ver drawer.load) sobre el que se apoyan las paredes; fija la base y la torre."""
+    if drawer is not None:
+        if shape != "box":
+            raise ValueError("el cajón solo sirve para la caja de 4 paredes")
+        if base_height or tower_height is not None:
+            raise ValueError("con un cajón, la altura de la base y la de la torre salen del propio cajón")
+        thickness = D.THICKNESS if thickness is None else thickness
+        base_height, tower_height = D.solid_height(drawer, L - G.Z_BASE), drawer.post_top
     shape, radius, thickness = G.resolve_lamp(shape, radius, thickness)
     base_height = float(base_height or 0.0)
     tower_height = POST_TOP if tower_height is None else float(tower_height)
@@ -128,7 +137,7 @@ def plan(mask, L, height_cm=None, width_cm=None, mm_per_px_wall=None, focal=None
     over = float((h > zmax).mean())
     lost = lost_light_cm2(mask, emitter, s_wall, fx, fy, base_height, shape, radius, thickness)
     rec = recommend(mask, L, s_wall, fx, fy, base_height, tower_height, shape, radius, thickness)
-    return dict(base_height=base_height, tower_height=tower_height, emitter=emitter, lost_cm2=lost, recommend=rec,
+    return dict(drawer=drawer, base_height=base_height, tower_height=tower_height, emitter=emitter, lost_cm2=lost, recommend=rec,
                 L=L, fx=fx, fy=fy, score=score, s_wall=s_wall, s_floor=s_floor, bw=bw, bh=bh,
                 w_cm=bw * s_wall / 10, h_cm=bh * s_wall / 10, need=need, zmax=zmax, raised=raised, over=over,
                 h=h, rho=rho, xs=xs, ys=ys, area=int(len(xs)),
@@ -139,7 +148,13 @@ def warnings(P):
     w = []
     top, need = P["zmax"] - G.Z_BASE, P["need"] - G.Z_BASE
     rec = P.get("recommend")
-    if rec and rec["ok"]:
+    if rec and P.get("drawer") is not None:
+        fix = (f"Con el LED a {rec['emitter']:g} mm de la pared (--led-height {rec['emitter']:g}) y paredes de "
+               f"{rec['wall_height']:g} mm (--wall-height {rec['wall_height']:g}) se liberan; el poste del cajón no cambia, "
+               "así que el LED necesita un soporte más largo." if rec["ok"] else
+               "Subir el LED no alcanza: agrandá la sombra o mové el punto focal.")
+        w.append(("warn", f"El cajón tapa {P['lost_cm2']:.1f} cm² que la silueta quiere iluminados. {fix}"))
+    elif rec and rec["ok"]:
         w.append(("warn", f"La base de {P['base_height']:g} mm tapa {P['lost_cm2']:.1f} cm² que la silueta quiere iluminados. "
                           f"Para liberarlos volvé a generar con el LED emitiendo a {rec['emitter']:g} mm de la pared "
                           f"(--led-height {rec['emitter']:g}), paredes de {rec['wall_height']:g} mm "
@@ -182,7 +197,7 @@ def build(mask, P, out, resolution=0.25, faces=150000, box=True, keep_floating=F
     """Genera las paredes, ensambla la caja y escribe los archivos en `out`. Devuelve un dict con el resumen.
     base=True añade la base (placa + poste roscado del LED): `Base.STL` y la caja/anillo ya unido a ella."""
     from . import simulate as S
-    from .assemble import assemble, attach_base
+    from .assemble import assemble, attach_base, fuse
     from .base import build_base
     from .render import render_box
 
@@ -196,10 +211,16 @@ def build(mask, P, out, resolution=0.25, faces=150000, box=True, keep_floating=F
     L = P["L"]
     circle = P["shape"] == "circle"
     label = "Lampara circular" if circle else "Caja ensamblada"
+    drawer = P.get("drawer")
+    z_start = G.Z_BASE + (drawer.top if drawer else 0.0)        # donde apoyan las paredes
+    if drawer:
+        base, box_args = False, dict(z0=z_start)
+    else:
+        box_args = {}
     step(0.02, ("Generando la lámpara circular" if circle else "Generando las 4 paredes") + " (puede tardar uno o dos minutos)...")
     W = generate(mask, L, P["s_floor"], P["fx"], P["fy"], h=resolution, zmax=P["zmax"],
                  target_faces=None if faces is None else faces,
-                 shape=P["shape"], radius=P["radius"], thickness=P["thickness"], base_height=P["base_height"])
+                 shape=P["shape"], radius=P["radius"], thickness=P["thickness"], base_height=P["base_height"], **box_args)
     res = dict(files=[], floating=0, iou=None, box=None, empty=[], ungrounded=False)
     for name, (mesh, info) in W.items():
         if mesh is None:
@@ -215,12 +236,23 @@ def build(mask, P, out, resolution=0.25, faces=150000, box=True, keep_floating=F
     sim = list(meshes.values())
     step(0.60, "Ensamblando la lámpara..." if circle else "Ensamblando la caja...")
     if box:
-        R = assemble(meshes, prune=not keep_floating)
+        R = assemble(meshes, z_base=z_start, prune=not keep_floating)
         meshes, bx = R["walls"], R["box"]
         sim = [bx]
         at_floor(bx).export(out / f"{label}.STL")
         res["files"].append(f"{label}.STL")
         shown = bx
+        if drawer:                                              # un solo sólido: paredes + cajón con su poste
+            placed = drawer.mesh.copy()                         # el cajón no se modifica, solo se sube a su lugar
+            placed.apply_translation([0.0, 0.0, G.Z_BASE])
+            shown, _ = fuse([bx, placed])
+            sim = [shown]
+            fn = f"{label} con cajon.STL"
+            at_floor(shown).export(out / fn)
+            res["files"].append(fn)
+            res["complete"] = dict(file=fn, bodies=len(shown.split(only_watertight=False)),
+                                   watertight=bool(shown.is_watertight))
+            log(f"{fn}: paredes + cajón, {res['complete']['bodies']} cuerpo(s), cerrada={shown.is_watertight}")
         if base:
             bs, binfo = build_base(P["shape"], P["radius"], P["thickness"], tower_height=P["tower_height"])
             at_floor(bs).export(out / "Base.STL")
@@ -238,7 +270,7 @@ def build(mask, P, out, resolution=0.25, faces=150000, box=True, keep_floating=F
         b = shown.bounds
         what = (f"Lámpara circular: Ø {b[1][0]-b[0][0]:.0f} mm exterior, pared de {P['thickness']:g} mm"
                 if circle else f"Caja ensamblada: {b[1][0]-b[0][0]:.0f} x {b[1][1]-b[0][1]:.0f} mm de base, pared de {P['thickness']:g} mm")
-        render_box(at_floor(shown), out / f"{label} vista.png", title=f"{what}{', con base' if base else ''}, hasta z = {b[1][2] - G.Z_BASE:.0f} mm")
+        render_box(at_floor(shown), out / f"{label} vista.png", title=f"{what}{', con cajón' if drawer else ', con base' if base else ''}, hasta z = {b[1][2] - G.Z_BASE:.0f} mm")
         res["files"].append(f"{label} vista.png")
         res["ungrounded"] = bool(R["ungrounded"])
         if R["ungrounded"]:

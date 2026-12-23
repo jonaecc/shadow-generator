@@ -61,7 +61,7 @@ def wall_heights(P):
     return out
 
 
-def render(mask, P, out_side=760):
+def render(mask, P, check=None, out_side=760):
     """PNG (bytes) de la silueta con el LED, la huella de la lámpara y los sectores. Devuelve (png, view)."""
     x0, y0, x1, y1 = crop_box(mask)
     cw, ch = x1 - x0, y1 - y0
@@ -77,8 +77,13 @@ def render(mask, P, out_side=760):
 
     cls = np.zeros(mask.shape, np.uint8)          # 0 fondo, 1 ok, 2 oculto, 3 excede
     cls[mask.astype(bool)] = 1
-    cls[hidden] = 2
+    cls[hidden if check is None else check["loose_img"] & ~check["mask"].astype(bool)] = 2
     cls[over] = 3
+    if check is not None and check["modified"]:           # `mask` ya es la reparada
+        cls[cv2.dilate(check["added"].astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] = 4
+        cls[check["removed"]] = 5
+    elif check is not None:
+        cls[check["loose_img"]] = 2
     pad = np.zeros((ch, cw), np.uint8)
     sx0, sy0 = max(x0, 0), max(y0, 0)
     sx1, sy1 = min(x1, mask.shape[1]), min(y1, mask.shape[0])
@@ -89,6 +94,8 @@ def render(mask, P, out_side=760):
     img[big == 1] = (82, 70, 62)
     img[big == 2] = (40, 140, 245)
     img[big == 3] = (60, 60, 225)
+    img[big == 4] = (60, 190, 40)
+    img[big == 5] = (200, 40, 220)
 
     def pt(x, y):
         return int(round((x - x0 + 0.5) * k)), int(round((y - y0 + 0.5) * k))
